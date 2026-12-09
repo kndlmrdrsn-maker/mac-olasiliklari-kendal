@@ -37,6 +37,11 @@ def describe(home: str, away: str, mk: dict, ctx: dict) -> list[str]:
     o25 = mk["ou"]["2.5"]["over"]
     bt = mk["btts"]["yes"]
     out.append(f"2,5 üst {pct(o25)}, karşılıklı gol {pct(bt)}.")
+    cu = ctx.get("cup")
+    if cu:
+        lg = lambda n: f" ({n})" if n else ""
+        out.append(f"Ligler arası güç puanı (tüm kulüp maçlarından): {home}{lg(cu.get('lh_name'))} {cu['Rh']:.0f}, "
+                   f"{away}{lg(cu.get('la_name'))} {cu['Ra']:.0f}. Liglerin göreli gücü yalnızca birbirleriyle oynanan maçlardan öğrenilir.")
     er = ctx.get("elo_rank")
     if er:
         out.append(f"Güç sıralamasında (Elo) {home} {_ord(er[0])}, {away} {_ord(er[1])} sırada ({er[2]} takım).")

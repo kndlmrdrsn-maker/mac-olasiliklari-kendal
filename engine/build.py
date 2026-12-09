@@ -21,16 +21,19 @@ import numpy as np
 
 from . import __version__
 from . import backtest as B
-from .config import CURRENT_SEASON, LEAGUES, REPORTS_DIR, ROOT, SITE_DATA_DIR, STATE_DIR
+from . import clubs as C
+from . import intl as I
+from .config import (CUPS, CURRENT_SEASON, GIT_DIR, LEAGUES, REPORTS_DIR, ROOT, SITE_DATA_DIR, STATE_DIR,
+                     COUNTRY_TR)
 from .data import load_league
 from .explain import describe
+from .extras import extras, timing_shares
 from .fetch import utcnow_iso
 from .markets import from_joint
 from .metrics import logloss
-from .model import Hyper, fit, joint, newcomer_flags
+from .model import Fitted, Hyper, fit, joint, newcomer_flags
 
 MODELS_DIR = ROOT / "models"
-TZ = {"tr1": "Europe/Istanbul", "nl1": "Europe/Amsterdam", "pt1": "Europe/Lisbon"}
 HORIZON_DAYS = 21
 MAX_STALE_DAYS = 14
 
@@ -175,7 +178,8 @@ def standings(matches, season):
     return rows
 
 
-def predict_fixtures(league, matches, fm: Fitted, hyper: Hyper, today: date, now_utc: str, model_version: str):
+def predict_fixtures(league, matches, fm: Fitted, hyper: Hyper, today: date, now_utc: str, model_version: str,
+                     timing=None, pen=None):
     flags = newcomer_flags(matches)
     cur = [m for m in matches if m["season"] == CURRENT_SEASON]
     table = {r["team"]: r for r in standings(matches, CURRENT_SEASON)}
@@ -191,14 +195,15 @@ def predict_fixtures(league, matches, fm: Fitted, hyper: Hyper, today: date, now
         lh, la = fm.rates(m["home"], m["away"], hn, an)
         J = joint(lh, la, fm.half, fm.rho if hyper.dc else 0.0)
         mk = from_joint(J)
+        mk["extras"] = extras(lh, la, fm.half, J["ft"], timing, pen)
         ctx = {"elo_rank": (elo_rank.get(m["home"]), elo_rank.get(m["away"]), len(teams_cur)),
                "form": (table.get(m["home_name"], {}).get("form", ""), table.get(m["away_name"], {}).get("form", "")),
                "newcomer": (hn, an)}
         status = "upcoming" if m in up else "unresolved"
         out.append({
             "id": m["id"], "status": status, "date": m["date"], "time": m.get("time"), "round": m.get("round"),
-            "kickoff_utc": kickoff_utc(m, TZ[league]), "time_known": bool(m.get("time")),
-            "log_guard_utc": kickoff_guard_utc(m, TZ[league]), "home": m["home_name"], "away": m["away_name"],
+            "kickoff_utc": kickoff_utc(m, LEAGUES[league]["tz"]), "time_known": bool(m.get("time")),
+            "log_guard_utc": kickoff_guard_utc(m, LEAGUES[league]["tz"]), "home": m["home_name"], "away": m["away_name"],
             "lh": round(lh, 4), "la": round(la, 4), "markets": mk,
             "explain": describe(m["home_name"], m["away_name"], mk, ctx),
             "elo": [round(fm.elo.get(m["home"], 0)), round(fm.elo.get(m["away"], 0))],
@@ -283,85 +288,347 @@ def track_first_seen(league, matches, now_utc) -> dict:
 
 # ---------------------------------------------------------------- ana akış
 
+def light(p, comp, comp_name, country, kind):
+    """Maç listesi için hafif satır."""
+    mk = p.get("markets")
+    return {"id": p["id"], "comp": comp, "comp_name": comp_name, "country": country, "kind": kind,
+            "date": p["date"], "time": p.get("time"), "kickoff_utc": p.get("kickoff_utc"), "status": p["status"],
+            "home": p["home"], "away": p["away"], "round": p.get("round"),
+            "p": [mk["1x2"]["H"], mk["1x2"]["D"], mk["1x2"]["A"]] if mk else None,
+            "insufficient": p.get("insufficient")}
+
+
+def _today(tz, args):
+    return datetime.now(ZoneInfo(tz)).date() if not args.today else date.fromisoformat(args.today)
+
+
+def build_league(lg, matches, qrep, args, now_utc, timing, pen) -> tuple[dict, list]:
+    cfg = LEAGUES[lg]
+    today = _today(cfg["tz"], args)
+    sig = data_signature(matches)
+    card_path = MODELS_DIR / f"{lg}.json"
+    card = select(lg, matches) if (args.select or not card_path.exists()) else json.loads(card_path.read_text(encoding="utf-8"))
+    hyper = Hyper(**card["hyper"])
+    model_version = f"{__version__}|{card['hyper_key']}|{card['selected_at'][:10]}"
+    ev_path = SITE_DATA_DIR / f"eval_{lg}.json"
+    if args.evaluate or not ev_path.exists():
+        ev, test_recs = evaluate(lg, matches, hyper)
+        ev["data_quality"] = qrep
+        ev["selection"] = {k: card[k] for k in ("selected_at", "hyper_key", "criterion", "grid_top", "dc_check", "periods")}
+        jdump(ev_path, ev)
+        jdump(SITE_DATA_DIR / f"backtest_{lg}.json", [{k: r[k] for k in ("id", "date", "home", "away", "hg", "ag", "hthg", "htag", "lh", "la", "p", "ou25", "btts", "cutoff")} for r in test_recs])
+        write_report_md(lg, ev)
+    ev = json.loads(ev_path.read_text(encoding="utf-8"))
+    # yayın kapısı: model son sınavda frekans temel modelini 1X2 log loss'ta geçmeli
+    tm = ev["periods"]["test"]
+    gate_ok = tm["model"]["n"] >= 100 and tm["model"]["1x2_logloss"] < tm["climatology"]["1x2_logloss"]
+    cur = qrep["seasons"].get(CURRENT_SEASON, {})
+    last_res = cur.get("last_result_date")
+    stale_days = (today - date.fromisoformat(last_res)).days if last_res else None
+    # veri tazeliği kapısı: son sonuç 14 günden eskiyse tahmin yayımlanmaz ve kayda alınmaz
+    fresh_ok = stale_days is not None and stale_days <= MAX_STALE_DAYS
+    fm = fit(matches, today, hyper, newcomer_flags(matches))
+    preds = predict_fixtures(lg, matches, fm, hyper, today, now_utc, model_version, timing, pen)
+    n_logged = log_predictions(lg, preds, now_utc, sig) if (gate_ok and fresh_ok) else 0
+    fseen = track_first_seen(lg, matches, now_utc)
+    bt = {r["id"]: r for r in json.loads((SITE_DATA_DIR / f"backtest_{lg}.json").read_text(encoding="utf-8"))}
+    replay = []
+    for m in matches:
+        if m.get("goals") and m.get("hthg") is not None and m["id"] in bt:
+            r = bt[m["id"]]
+            replay.append({"id": m["id"], "date": m["date"], "home": m["home_name"], "away": m["away_name"],
+                           "hg": m["hg"], "ag": m["ag"], "hthg": m["hthg"], "htag": m["htag"],
+                           "goals": [{"min": g["min"], "extra": g["extra"], "team": g["team"]} for g in m["goals"]],
+                           "lh": r["lh"], "la": r["la"], "cutoff": r["cutoff"]})
+    recent = sorted((r for r in bt.values() if r["date"] >= (today - timedelta(days=28)).isoformat()),
+                    key=lambda r: r["date"], reverse=True)
+    status = ("ok" if fresh_ok else "stale") if gate_ok else "gate_failed"
+    payload = {
+        "league": lg, "kind": "league", "name": cfg["name"], "country": cfg["country"], "tier": cfg["tier"],
+        "generated_at": now_utc, "today": today.isoformat(), "status": status,
+        "model_version": model_version, "hyper": card["hyper"], "data_sig": sig,
+        "half": fm.half, "rho": fm.rho if hyper.dc else 0.0, "trained_until": fm.trained_until,
+        "n_train": fm.n_train, "fixtures": preds if status == "ok" else [], "standings": standings(matches, CURRENT_SEASON),
+        "recent_backtest": recent[:40], "replay": replay[-400:],
+        "timing": timing, "pen_share": pen,
+        "freshness": {"last_result_date": last_res, "stale_days": stale_days,
+                      "sources": qrep["sources"], "season_report": cur, "errors": qrep["errors"]},
+        "prospective": prospective_eval(lg, matches), "first_seen": fseen,
+        "gate": {"ok": gate_ok, "rule": "Son sınavda en az 100 maç ve 1X2 log loss < lig frekansı",
+                 "fresh_ok": fresh_ok, "fresh_rule": f"Son sonuç en fazla {MAX_STALE_DAYS} gün önce"},
+    }
+    jdump(SITE_DATA_DIR / f"league_{lg}.json", payload)
+    row = {"id": lg, "kind": "league", "name": cfg["name"], "country": cfg["country"], "tier": cfg["tier"],
+           "status": status, "fixtures": sum(p["status"] == "upcoming" for p in preds) if status == "ok" else 0,
+           "last_result_date": last_res, "stale_days": stale_days,
+           "test_logloss": tm["model"]["1x2_logloss"], "clim_logloss": tm["climatology"]["1x2_logloss"],
+           "test_n": tm["model"]["n"], "errors": qrep["errors"]}
+    log(f"[{lg}] {status}: {len(preds)} fikstür, {n_logged} yeni kayıt, son sonuç {last_res}")
+    lights = [light(p, lg, cfg["name"], cfg["country"], "league") for p in preds if p["status"] == "upcoming"] if status == "ok" else []
+    return row, lights
+
+
+def club_gid_matches(leagues_data) -> list[dict]:
+    out = []
+    for lg, (ms, _) in leagues_data.items():
+        c = LEAGUES[lg]["country"]
+        for m in ms:
+            m["home_gid"], m["away_gid"] = f"{c}:{m['home']}", f"{c}:{m['away']}"
+            m["league"] = lg
+            out.append(m)
+    return out
+
+
+def _guard(m, tz):
+    return kickoff_guard_utc(m, tz) if m.get("date") else None
+
+
+def build_cups(leagues_data, args, now_utc, timing, pen_hint) -> tuple[list, list, dict]:
+    """Avrupa kupaları + yerel kupalar: küresel kulüp modeli."""
+    res = C.Resolver(leagues_data)
+    euro, s1 = C.european_matches(res, args.offline)
+    dom, s2 = C.domestic_cups(res, args.offline)
+    allm = club_gid_matches(leagues_data) + euro + dom
+    rt = C.run_ratings(allm)
+    played = [m for m in allm if m["hg"] is not None and not m.get("awarded") and "_d" in m]
+    played.sort(key=lambda m: (m["date"], m["id"]))
+    today = _today("Europe/Istanbul", args)
+    ev_path = SITE_DATA_DIR / "eval_cups.json"
+    if args.evaluate or not ev_path.exists():
+        ev = {"generated_at": now_utc, "periods": {}}
+        test_recs = []
+        for per in ("calib", "test"):
+            a, b = B.PERIODS[per]
+            r, recs = C.backtest(played, a, b)
+            ev["periods"][per] = r | {"range": [a, b or "bugün"]}
+            if per == "test":
+                test_recs = recs
+        ev["sources"] = s1 + s2
+        jdump(ev_path, ev)
+        jdump(SITE_DATA_DIR / "backtest_cups.json", [{k: r[k] for k in ("id", "date", "home", "away", "hg", "ag", "lh", "la", "p", "ou25", "btts", "comp")} for r in test_recs])
+    ev = json.loads(ev_path.read_text(encoding="utf-8"))
+    tm = ev["periods"]["test"]
+    gate_ok = bool(tm["climatology"]) and tm["model"]["n"] >= 100 and tm["model"]["1x2_logloss"] < tm["climatology"]["1x2_logloss"]
+    gm = C.fit_goal_model(played, today)
+    pen = C.pen_share(played) or pen_hint
+    model_version = f"{__version__}|kulup-reyting|K{C.K_TEAM:g}/{C.K_LEAGUE:g}"
+    names = {m["home_gid"]: m["home_name"] for m in euro + dom} | {m["away_gid"]: m["away_name"] for m in euro + dom}
+    names |= res.names
+    preds_by = defaultdict(list)
+    for m in euro + dom:
+        if m["hg"] is not None or m.get("aet") and m["hg"] is None and m["date"] < today.isoformat():
+            continue
+        if not (today <= date.fromisoformat(m["date"]) <= today + timedelta(days=HORIZON_DAYS)):
+            continue
+        cfg = CUPS[m["comp"]]
+        d, st = C.pre_state(rt, m, today.isoformat())
+        rec = {"id": m["id"], "status": "upcoming", "date": m["date"], "time": m.get("time"), "round": m.get("round"),
+               "kickoff_utc": kickoff_utc(m, cfg["tz"]), "time_known": bool(m.get("time")),
+               "log_guard_utc": kickoff_guard_utc(m, cfg["tz"]),
+               "home": names.get(m["home_gid"], m["home_name"]), "away": names.get(m["away_gid"], m["away_name"]),
+               "model_version": model_version, "predicted_at": now_utc}
+        weak = [n for n, side in ((rec["home"], "home"), (rec["away"], "away")) if st[side][1] < C.MIN_RECENT]
+        if d is None or weak:
+            rec["insufficient"] = ("Veri yetersiz: " + ", ".join(weak) +
+                                   f" için son 365 günde kapsadığımız liglerde/kupalarda en az {C.MIN_RECENT} maç yok.")
+        elif not gate_ok:
+            rec["insufficient"] = "Kupa modeli son sınavda frekans modelini geçemedi; tahmin yayımlanmıyor."
+        else:
+            lh, la = gm.rates(d)
+            J = joint(lh, la, gm.half)
+            mk = from_joint(J)
+            mk["extras"] = extras(lh, la, gm.half, J["ft"], timing, pen)
+            hp, ap = rt.pool.get(m["home_gid"]), rt.pool.get(m["away_gid"])
+            ctx = {"cup": {"Rh": st["home"][0], "Ra": st["away"][0],
+                           "lh_name": LEAGUES[hp]["name"] if hp in LEAGUES else None,
+                           "la_name": LEAGUES[ap]["name"] if ap in LEAGUES else None}}
+            rec.update({"lh": round(lh, 4), "la": round(la, 4), "markets": mk,
+                        "explain": describe(rec["home"], rec["away"], mk, ctx),
+                        "R": [round(st["home"][0]), round(st["away"][0])]})
+        preds_by[m["comp"]].append(rec)
+    rows, lights = [], []
+    allp = []
+    for comp, cfg in CUPS.items():
+        ps = sorted(preds_by.get(comp, []), key=lambda r: (r["kickoff_utc"] or "", r["id"]))
+        allp += ps
+        lights += [light(p, comp, cfg["name"], cfg["country"], "cup") for p in ps]
+        comp_ms = [m for m in euro + dom if m["comp"] == comp]
+        rows.append({"id": comp, "kind": "cup", "name": cfg["name"], "country": cfg["country"],
+                     "status": ("ok" if gate_ok else "gate_failed") if comp_ms else "no_data",
+                     "fixtures": sum(1 for p in ps if not p.get("insufficient")),
+                     "fixtures_insufficient": sum(1 for p in ps if p.get("insufficient")),
+                     "last_result_date": max((m["date"] for m in comp_ms if m["hg"] is not None), default=None),
+                     "known_matches": len(comp_ms)})
+    sig = hashlib.sha1(json.dumps([[m["id"], m["hg"], m["ag"]] for m in played if m.get("cup")]).encode()).hexdigest()[:12]
+    n_logged = log_predictions("cups", [p for p in allp if "markets" in p], now_utc, sig) if gate_ok else 0
+    teams = C.team_table(rt, res, names, today.isoformat())
+    payload = {"kind": "cups", "generated_at": now_utc, "today": today.isoformat(), "model_version": model_version,
+               "gate": {"ok": gate_ok, "rule": "Son sınavda en az 100 kupa maçı ve 1X2 log loss < kupa maçları frekansı"},
+               "coef": gm.coef, "half": gm.half, "hfa": C.HFA, "timing": timing, "pen_share": pen,
+               "n_train": gm.n, "fixtures": allp, "teams": teams,
+               "leagues_rating": {k: round(v, 1) for k, v in sorted(rt.L.items(), key=lambda x: -x[1]) if k in LEAGUES},
+               "prospective": prospective_eval("cups", played)}
+    jdump(SITE_DATA_DIR / "cups.json", payload)
+    log(f"[kupalar] {'ok' if gate_ok else 'kapı geçilemedi'}: {len(allp)} maç ({sum('markets' in p for p in allp)} tahminli), {n_logged} yeni kayıt, {len(teams)} takım")
+    return rows, lights, {"played": played}
+
+
+def build_intl(args, now_utc) -> tuple[dict, list]:
+    matches, _, meta = I.load(args.offline)
+    R, hist = I.run_elo(matches)
+    played = [m for m in matches if m["hg"] is not None and "_d" in m]
+    today = _today("Europe/Istanbul", args)
+    ev_path = SITE_DATA_DIR / "eval_intl.json"
+    if args.evaluate or not ev_path.exists():
+        ev = {"generated_at": now_utc, "periods": {}, "source": meta}
+        for per in ("calib", "test"):
+            a, b = B.PERIODS[per]
+            r, recs = I.backtest(played, a, b)
+            ev["periods"][per] = r | {"range": [a, b or "bugün"]}
+        jdump(ev_path, ev)
+    ev = json.loads(ev_path.read_text(encoding="utf-8"))
+    tm = ev["periods"]["test"]
+    gate_ok = bool(tm["climatology"]) and tm["model"]["n"] >= 100 and tm["model"]["1x2_logloss"] < tm["climatology"]["1x2_logloss"]
+    gm = I.fit_goal_model(played, today)
+    timing = timing_shares([m for m in played if m["date"] >= "2010-01-01"])
+    tsh = timing["shares"] if timing else None
+    model_version = f"{__version__}|milli-elo"
+    preds = []
+    lo = (today - timedelta(days=1461)).isoformat()
+    for m in matches:
+        if m["hg"] is not None or not (today <= date.fromisoformat(m["date"]) <= today + timedelta(days=HORIZON_DAYS)):
+            continue
+        rec = {"id": m["id"], "status": "upcoming", "date": m["date"], "time": None, "round": I.tournament_tr(m["tournament"]),
+               "kickoff_utc": None, "time_known": False, "log_guard_utc": kickoff_guard_utc(m, "UTC"),
+               "home": I.tr_name(m["home"]), "away": I.tr_name(m["away"]), "model_version": model_version, "predicted_at": now_utc}
+        nh = sum(1 for x in hist.get(m["home"], []) if x >= lo)
+        na = sum(1 for x in hist.get(m["away"], []) if x >= lo)
+        if nh < I.MIN_RECENT or na < I.MIN_RECENT or not gate_ok:
+            rec["insufficient"] = "Veri yetersiz: takımlardan birinin son 4 yılda yeterli millî maçı yok." if gate_ok else "Millî takım modeli son sınavı geçemedi."
+        else:
+            d = (R[m["home"]] - R[m["away"]] + (0 if m["neutral"] else I.HFA)) / 400
+            lh, la = gm.rates(d)
+            J = joint(lh, la, gm.half)
+            mk = from_joint(J)
+            mk["extras"] = extras(lh, la, gm.half, J["ft"], tsh, gm.pen_share)
+            rec.update({"lh": round(lh, 4), "la": round(la, 4), "markets": mk, "explain": describe(rec["home"], rec["away"], mk, {})})
+        preds.append(rec)
+    sig = hashlib.sha1(json.dumps([[m["id"], m["hg"], m["ag"]] for m in played[-3000:]]).encode()).hexdigest()[:12]
+    n_logged = log_predictions("intl", [p for p in preds if "markets" in p], now_utc, sig) if gate_ok else 0
+    teams = I.team_table(R, hist, today.isoformat())
+    shares = I.scorer_shares(matches, today.isoformat())
+    for t in teams:
+        t["scorers"] = shares.get(t["id"], [])
+    last = max(m["date"] for m in played)
+    payload = {"kind": "intl", "generated_at": now_utc, "today": today.isoformat(), "model_version": model_version,
+               "gate": {"ok": gate_ok, "rule": "Son sınavda en az 100 millî maç ve 1X2 log loss < millî maç frekansı"},
+               "coef": gm.coef, "half": gm.half, "hfa": I.HFA, "timing": tsh, "timing_info": timing,
+               "pen_share": gm.pen_share, "n_train": gm.n, "fixtures": preds, "teams": teams, "source": meta,
+               "last_result_date": last, "prospective": prospective_eval("intl", played)}
+    jdump(SITE_DATA_DIR / "intl.json", payload)
+    log(f"[milli] {'ok' if gate_ok else 'kapı geçilemedi'}: {len(preds)} fikstür, {n_logged} yeni kayıt, {len(teams)} takım, son sonuç {last}")
+    row = {"id": "intl", "kind": "intl", "name": "Millî takım maçları", "country": "Dünya",
+           "status": "ok" if gate_ok else "gate_failed", "fixtures": sum("markets" in p for p in preds),
+           "last_result_date": last, "test_logloss": tm["model"].get("1x2_logloss"),
+           "clim_logloss": (tm["climatology"] or {}).get("1x2_logloss"), "test_n": tm["model"]["n"]}
+    return row, [light(p, "intl", "Millî maç", "Dünya", "intl") for p in preds]
+
+
+def coverage_scan(today: date) -> list[dict]:
+    """OpenFootball depolarındaki TÜM lig dosyalarını tarar: neden kapsanmadığını veriyle gösterir."""
+    from .parse_openfootball import parse_file
+    import re as _re
+    seen = {}
+    for repo in ("europe", "world", "south-america"):
+        base = GIT_DIR / repo
+        if not base.exists():
+            continue
+        for f in base.rglob("*.txt"):
+            rel = f.relative_to(base).as_posix()
+            m = _re.match(r"(?:.*/)?([a-z\-]+)/(\d{4}(?:-\d{2})?)_([a-z0-9.]+)\.txt$", rel)
+            if not m or "rsssf" in rel:
+                continue
+            country, season, code = m.groups()
+            key = (country, code)
+            if key not in seen or season > seen[key][0]:
+                seen[key] = (season, f)
+    rows = []
+    for (country, code), (season, f) in sorted(seen.items()):
+        s2 = season if "-" in season else f"{season}-{str(int(season[2:]) + 1).zfill(2)}"
+        try:
+            ms = parse_file(f, code, s2)
+        except Exception:
+            continue
+        pl = [x["date"] for x in ms if x["hg"] is not None]
+        fu = [x["date"] for x in ms if x["hg"] is None and x["date"] >= today.isoformat()]
+        if "cup" in code:
+            continue
+        rows.append({"country": COUNTRY_TR.get(country, country), "code": code, "season": season,
+                     "last_result": max(pl) if pl else None, "next_fixture": min(fu) if fu else None})
+    return rows
+
+
 def run(args):
     t0 = time.time()
     now_utc = utcnow_iso()
-    leagues = args.leagues.split(",") if args.leagues else [k for k, v in LEAGUES.items() if v["enabled"]]
-    index = {"generated_at": now_utc, "engine_version": __version__, "leagues": [], "disabled": [
-        {"name": "TFF 1. Lig", "reason": "OpenFootball'da yalnızca 2019-20 sezonu var; güncel sezon ve tarihli geçmiş olmadığından kronolojik sınav yapılamıyor."},
-        {"name": "Türkiye Kupası (tur atlama)", "reason": "Yalnızca 2024-25 kupa verisi var; tur atlama modelini sınayacak yeterli geçmiş yok."},
-    ]}
+    leagues = args.leagues.split(",") if args.leagues else list(LEAGUES)
+    index = {"generated_at": now_utc, "engine_version": __version__, "competitions": []}
+    all_lights = []
+    leagues_data = {}
     for lg in leagues:
-        cfg = LEAGUES[lg]
-        today = datetime.now(ZoneInfo(TZ[lg])).date() if not args.today else date.fromisoformat(args.today)
         try:
-            matches, qrep = load_league(lg, today, offline=args.offline)
+            leagues_data[lg] = load_league(lg, _today(LEAGUES[lg]["tz"], args), offline=args.offline)
         except Exception as e:
             log(f"[{lg}] VERİ ALINAMADI: {e}")
-            index["leagues"].append({"id": lg, "name": cfg["name"], "status": "outage", "reason": str(e)})
-            continue
-        sig = data_signature(matches)
-        card_path = MODELS_DIR / f"{lg}.json"
-        card = select(lg, matches) if (args.select or not card_path.exists()) else json.loads(card_path.read_text(encoding="utf-8"))
-        hyper = Hyper(**card["hyper"])
-        model_version = f"{__version__}|{card['hyper_key']}|{card['selected_at'][:10]}"
-        ev_path = SITE_DATA_DIR / f"eval_{lg}.json"
-        if args.evaluate or not ev_path.exists():
-            ev, test_recs = evaluate(lg, matches, hyper)
-            ev["data_quality"] = qrep
-            ev["selection"] = {k: card[k] for k in ("selected_at", "hyper_key", "criterion", "grid_top", "dc_check", "periods")}
-            jdump(ev_path, ev)
-            jdump(SITE_DATA_DIR / f"backtest_{lg}.json", [{k: r[k] for k in ("id", "date", "home", "away", "hg", "ag", "hthg", "htag", "lh", "la", "p", "ou25", "btts", "cutoff")} for r in test_recs])
-            write_report_md(lg, ev)
-        ev = json.loads(ev_path.read_text(encoding="utf-8"))
-        # yayın kapısı: model son sınavda frekans temel modelini 1X2 log loss'ta geçmeli
-        tm = ev["periods"]["test"]
-        gate_ok = tm["model"]["n"] >= 100 and tm["model"]["1x2_logloss"] < tm["climatology"]["1x2_logloss"]
-        fm = fit(matches, today, hyper, newcomer_flags(matches))
-        preds = predict_fixtures(lg, matches, fm, hyper, today, now_utc, model_version)
-        cur = qrep["seasons"].get(CURRENT_SEASON, {})
-        last_res = cur.get("last_result_date")
-        stale_days = (today - date.fromisoformat(last_res)).days if last_res else None
-        # veri tazeliği kapısı: son sonuç 14 günden eskiyse tahminler bilgi amaçlıdır, kayda alınmaz
-        fresh_ok = stale_days is not None and stale_days <= MAX_STALE_DAYS
-        n_logged = log_predictions(lg, preds, now_utc, sig) if (gate_ok and fresh_ok) else 0
-        fseen = track_first_seen(lg, matches, now_utc)
-        # tarihsel yeniden oynatma verisi: gol dakikası bilinen maçlar + o maç için sınav tahmini
-        bt = {r["id"]: r for r in json.loads((SITE_DATA_DIR / f"backtest_{lg}.json").read_text(encoding="utf-8"))}
-        replay = []
-        for m in matches:
-            if m.get("goals") and m.get("hthg") is not None and m["id"] in bt:
-                r = bt[m["id"]]
-                replay.append({"id": m["id"], "date": m["date"], "home": m["home_name"], "away": m["away_name"],
-                               "hg": m["hg"], "ag": m["ag"], "hthg": m["hthg"], "htag": m["htag"],
-                               "goals": m["goals"], "lh": r["lh"], "la": r["la"], "cutoff": r["cutoff"]})
-        recent = sorted((r for r in bt.values() if r["date"] >= (today - timedelta(days=28)).isoformat()),
-                        key=lambda r: r["date"], reverse=True)
-        payload = {
-            "league": lg, "name": cfg["name"], "generated_at": now_utc, "today": today.isoformat(),
-            "model_version": model_version, "hyper": card["hyper"], "data_sig": sig,
-            "half": fm.half, "rho": fm.rho if hyper.dc else 0.0, "trained_until": fm.trained_until,
-            "n_train": fm.n_train, "fixtures": preds, "standings": standings(matches, CURRENT_SEASON),
-            "recent_backtest": recent[:40], "replay": replay,
-            "freshness": {"last_result_date": last_res, "stale_days": stale_days,
-                          "sources": qrep["sources"], "season_report": cur, "errors": qrep["errors"]},
-            "prospective": prospective_eval(lg, matches), "first_seen": fseen,
-            "gate": {"ok": gate_ok, "rule": "Son sınavda en az 100 maç ve 1X2 log loss < lig frekansı",
-                     "fresh_ok": fresh_ok, "fresh_rule": f"Son sonuç en fazla {MAX_STALE_DAYS} gün önce"},
-        }
-        jdump(SITE_DATA_DIR / f"league_{lg}.json", payload)
-        index["leagues"].append({"id": lg, "name": cfg["name"], "short": cfg["short"],
-                                 "status": ("ok" if fresh_ok else "stale") if gate_ok else "gate_failed",
-                                 "fixtures": sum(p["status"] == "upcoming" for p in preds),
-                                 "last_result_date": last_res, "stale_days": stale_days,
-                                 "test_logloss": tm["model"]["1x2_logloss"], "errors": qrep["errors"]})
-        log(f"[{lg}] tamam: {len(preds)} fikstür, {n_logged} yeni kayıt, veri imzası {sig}, son sonuç {last_res}")
+            index["competitions"].append({"id": lg, "kind": "league", "name": LEAGUES[lg]["name"],
+                                          "country": LEAGUES[lg]["country"], "tier": LEAGUES[lg]["tier"],
+                                          "status": "outage", "reason": str(e)[:300]})
+    # kulüp gol zamanlaması: gol dakikası bilinen tüm lig maçları
+    club_goals = [m for ms, _ in leagues_data.values() for m in ms if m.get("goals")]
+    cup_rows, cup_lights, cupinfo = [], [], {}
+    try:
+        tmp_timing = timing_shares(club_goals)
+        cup_rows, cup_lights, cupinfo = build_cups(leagues_data, args, now_utc, tmp_timing["shares"] if tmp_timing else None, None)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        log(f"[kupalar] HATA: {e}")
+        cup_rows = [{"id": k, "kind": "cup", "name": v["name"], "country": v["country"], "status": "outage", "reason": str(e)[:300]} for k, v in CUPS.items()]
+    club_played = cupinfo.get("played", [])
+    timing = timing_shares(club_goals + [m for m in club_played if m.get("cup")])
+    pen = C.pen_share(club_played) if club_played else None
+    for lg, (ms, qrep) in leagues_data.items():
+        try:
+            row, lights = build_league(lg, ms, qrep, args, now_utc, timing["shares"] if timing else None, pen)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            row, lights = {"id": lg, "kind": "league", "name": LEAGUES[lg]["name"], "country": LEAGUES[lg]["country"],
+                           "tier": LEAGUES[lg]["tier"], "status": "outage", "reason": str(e)[:300]}, []
+        index["competitions"].append(row)
+        all_lights += lights
+    index["competitions"] += cup_rows
+    all_lights += cup_lights
+    try:
+        row, lights = build_intl(args, now_utc)
+        index["competitions"].append(row)
+        all_lights += lights
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        index["competitions"].append({"id": "intl", "kind": "intl", "name": "Millî takım maçları", "country": "Dünya",
+                                      "status": "outage", "reason": str(e)[:300]})
+    index["timing"] = timing
+    index["pen_share"] = pen
+    index["coverage_scan"] = coverage_scan(_today("Europe/Istanbul", args))
+    all_lights.sort(key=lambda r: (r["kickoff_utc"] or r["date"], r["comp"], r["id"]))
+    jdump(SITE_DATA_DIR / "fixtures.json", {"generated_at": now_utc, "fixtures": all_lights})
     jdump(SITE_DATA_DIR / "index.json", index)
     log(f"bitti ({time.time() - t0:.0f} sn)")
 
 
 def write_report_md(lg, ev):
-    L = [f"# Kronolojik sınav raporu — {LEAGUES[lg]['name']}", "",
+    L = [f"# Kronolojik sınav raporu — {LEAGUES[lg]['country']} {LEAGUES[lg]['name']}", "",
          f"Üretim: {ev['generated_at']} · Model: `{ev['hyper']}`", "",
          "Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).", ""]
     for per, d in ev["periods"].items():

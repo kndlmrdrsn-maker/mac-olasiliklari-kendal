@@ -7,6 +7,7 @@ istekleri hiçbir zaman kaynağa gitmez: site yalnızca build çıktısını oku
 from __future__ import annotations
 
 import json
+import subprocess
 import time
 import urllib.parse
 import urllib.error
@@ -14,8 +15,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .config import (OPENFOOTBALL_COMMITS, OPENFOOTBALL_RAW, OPENFOOTBALL_TREE_URL,
-                     RAW_DIR, USER_AGENT, WIKI_API)
+from .config import CURRENT_SEASON, GIT_DIR, RAW_DIR, REPOS, USER_AGENT, WIKI_API
 
 
 def utcnow_iso() -> str:
@@ -57,33 +57,42 @@ def read_meta(path: Path) -> dict:
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
 
 
-def openfootball_files(folder: str, code: str, offline: bool = False) -> list[Path]:
-    """İlgili ligin tüm sezon dosyalarını indirir (offline=True ise önbelleği kullanır)."""
-    base = RAW_DIR / "openfootball" / folder
+def sync_repo(name: str, offline: bool = False) -> Path:
+    """Açık lisanslı veri deposunu sığ klonlar / günceller (offline=True: yereldekini kullanır)."""
+    d = GIT_DIR / name
     if offline:
-        return sorted(p for p in base.glob(f"*_{code}.txt"))
-    tree = json.loads(_get(OPENFOOTBALL_TREE_URL))
-    paths = sorted(x["path"] for x in tree["tree"]
-                   if x["path"].startswith(folder + "/") and x["path"].endswith(f"_{code}.txt"))
-    out = []
-    for p in paths:
-        data = _get(OPENFOOTBALL_RAW + p)
-        meta = {"source": "openfootball/europe", "url": OPENFOOTBALL_RAW + p,
-                "license": "CC0-1.0 (public domain)", "fetched_at": utcnow_iso()}
+        if not d.exists():
+            raise RuntimeError(f"Yerel kopya yok: {name}")
+        return d
+    d.parent.mkdir(parents=True, exist_ok=True)
+    for i in range(3):
         try:
-            c = json.loads(_get(OPENFOOTBALL_COMMITS + urllib.parse.quote(p)))
-            if c:
-                meta["source_updated_at"] = c[0]["commit"]["committer"]["date"]
-        except Exception:
-            pass
-        dest = base / Path(p).name
-        _write(dest, data, meta)
-        out.append(dest)
-    return out
+            if (d / ".git").exists():
+                subprocess.run(["git", "-C", str(d), "fetch", "-q", "--depth", "1", "origin", "HEAD"], check=True, timeout=300)
+                subprocess.run(["git", "-C", str(d), "reset", "-q", "--hard", "FETCH_HEAD"], check=True, timeout=120)
+            else:
+                subprocess.run(["git", "clone", "-q", "--depth", "1", REPOS[name], str(d)], check=True, timeout=600)
+            return d
+        except Exception as e:  # ağ hatası: bekleyip tekrar dene
+            last = e
+            time.sleep(5 * (i + 1))
+    raise RuntimeError(f"Depo alınamadı: {name} ({last})")
+
+
+def repo_updated_at(d: Path) -> str | None:
+    try:
+        return subprocess.run(["git", "-C", str(d), "log", "-1", "--format=%cI"], capture_output=True,
+                              text=True, check=True).stdout.strip() or None
+    except Exception:
+        return None
 
 
 def wikipedia_wikitext(page: str, league: str, season: str, offline: bool = False) -> Path:
     dest = RAW_DIR / "wikipedia" / f"{league}_{season}.wikitext"
+    # aynı derlemede ikinci kez indirme; biten sezonların sayfaları neredeyse değişmez → 7 gün yeniden kullan
+    max_age = 7 * 86400 if season < CURRENT_SEASON else 1800
+    if not offline and dest.exists() and time.time() - dest.stat().st_mtime < max_age:
+        return dest
     if offline:
         return dest
     time.sleep(2)  # Wikimedia API'ye nazik davran: ardışık istekler arasında bekle

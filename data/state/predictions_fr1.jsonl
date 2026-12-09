@@ -1,0 +1,1 @@
+{"id": "fr1-2026-27-lyon-marseille", "logged_at": "2026-12-09T19:06:17Z", "kickoff_utc": "2026-12-13T19:45:00Z", "model_version": "2.0.0|xi=0.001,ridge=8.0,new=0,dc=0,alpha=0.25|2026-12-09", "data_sig": "32a09113c41d", "home": "Olympique Lyonnais", "away": "Olympique Marseille", "lh": 1.6066, "la": 1.4579, "p1x2": [0.41063, 0.24304, 0.34632], "ou25": 0.58795, "btts": 0.61114}

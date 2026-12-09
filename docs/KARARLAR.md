@@ -23,6 +23,10 @@ sonuçları `docs/raporlar/sinav_<lig>.md` dosyalarında, her derlemede yeniden 
 | OpenFootball `europe` | Geçmiş sezonlar, fikstür tarihleri, devre skorları, (2026-27 ilk 4 hafta) gol dakikaları | CC0 1.0 | **Birincil** |
 | İngilizce Wikipedia sezon sayfası sonuç matrisi | OpenFootball'da sonucu eksik geçmiş maçlar | Metin CC BY-SA 4.0; skorlar olgusal veri | **Tamamlayıcı**, çapraz kontrollü |
 | Football-Data.co.uk | — | Sayfa: veri "private individuals only, NOT commerical or data training products using automated bots/scrapers/AI" | **Kullanılmadı** |
+| OpenFootball `champions-league`, `england`, `deutschland`, `espana`, `italy`, `austria`, `belgium`, `world` | Diğer ligler ve Avrupa kupaları arşivi | CC0 1.0 | **Birincil** (git ile sığ klon; GitHub API sınırına takılmaz) |
+| Wikipedia maç kutuları (kupa sayfaları) | Kupa fikstür ve sonuçları, gol dakikaları | CC BY-SA 4.0 metin; skorlar olgusal | **Kupalar için birincil** |
+| martj42/international_results | Millî maçlar, golcüler, penaltılar | CC0 | **Millî maçlar için birincil** |
+| StatsBomb açık veri | — | Yeniden dağıtım yasak, kayıt şartı, güncel sezon yok | **Kullanılmadı** |
 | API-Football vb. | — | Hesap/anahtar gerekir; yayın lisansı vermez | **Kullanılmadı** |
 
 Bulgular (9 Aralık 2026 itibarıyla):
@@ -111,14 +115,39 @@ aynı tablodan türetilir; bu yüzden birbirleriyle tutarlıdır (testlerle doğ
 - Sınav: 45. dakikada tüm devre skorlu maçlarda; 15/30/60/75. dakikalarda yalnızca gol dakikalı maçlarda.
   Gerçek canlı gecikme ölçülmez (olay zamanları sonradan kaydedilmiş veriden gelir).
 
-## 7. Lig kapsamı
+## 7. Kapsam (v2)
 
-- **Süper Lig:** öncelikli, yayında (kapıyı geçerse).
-- **Eredivisie, Primeira Liga:** OpenFootball'da 2018-19'dan kesintisiz geçmiş + Wikipedia ile güncel sezon;
-  aynı protokolle sınanır, kapıyı geçerse yayımlanır.
-- **TFF 1. Lig:** OpenFootball'da yalnızca 2019-20 var; tarihli geçmiş ve güncel sezon yok → kapsam dışı.
-- **Kupa / tur atlama:** yalnızca 2024-25 kupa verisi var → kapsam dışı.
-- **Korner, kart, şut, oyuncu olayları:** izinli tarihçeli veri yok → tahmin üretilmez.
+Hedef: tüm ülkelerin 1. ve 2. ligleri, yerel kupalar, Avrupa kupaları ve millî maçlar. Bir yarışma ancak
+**ücretsiz ve otomatik kullanıma izin veren** bir kaynakta güncel fikstür + sonuç varsa ve model o yarışmada
+kronolojik sınavı geçerse yayımlanır. Kapsanamayanlar sitede "Kapsam" sekmesinde gerekçesiyle listelenir.
+
+- **Ligler** (`engine/config.py` → `LEAGUES`): Türkiye, İngiltere (1-2), Almanya (1-2), İspanya (1-2), İtalya (1-2),
+  Fransa (1-2), Hollanda, Portekiz, Yunanistan, İskoçya, Çekya, İsviçre, Avusturya, Belçika. Her lig aynı motor ve
+  aynı sınav/kapı protokolüyle ayrı ayrı modellenir; bir ligin hatası diğerlerini durdurmaz.
+- **Kulüp kupaları** (`engine/clubs.py`): Şampiyonlar Ligi, Avrupa Ligi, Konferans Ligi (eleme turları dahil) ve
+  Türkiye Kupası, FA Cup, EFL Cup, DFB-Pokal, Copa del Rey, Coppa Italia, Coupe de France, KNVB Beker, Taça de
+  Portugal. Fikstür/sonuç: OpenFootball `champions-league` arşivi + Wikipedia maç kutuları.
+  Model: tüm kulüp maçlarından (ligler + kupalar) çevrim içi güncellenen **ligler arası güç puanı**
+  (takım puanı + lig puanı; lig puanı yalnızca ligler arası maçlarla değişir) ve bu farktan gol beklentisi
+  (Poisson GLM, kupa maçları ×3 ağırlık). Takımın son 365 günde kayıtlı en az 10 maçı yoksa maç listelenir ama
+  **analiz yapılmaz** ("veri yetersiz"). Son sınav (2025-07 → bugün, n=778): 1X2 log loss 0,966, kupa frekansı 1,030.
+- **Millî maçlar** (`engine/intl.py`): martj42/international_results (CC0) — 1872'den bugüne sonuçlar, golcüler,
+  penaltılar. Turnuva ağırlıklı Elo (DK 60, kıta şampiyonaları 50, elemeler/Uluslar Ligi 40, diğer 30, hazırlık 20)
+  + gol farkı çarpanı; gol beklentisi Elo farkından. Dünya Kupası, kıta turnuvaları, elemeler, Uluslar Ligi ve
+  hazırlık maçları kapsanır. Golcü beklentisi: oyuncunun son 4 yılda takım gollerindeki payı × takım gol beklentisi
+  ("oynarsa" varsayımı; kadro verisi yok).
+- **Kapsam dışı ligler:** OpenFootball'daki diğer ülke dosyaları (İskandinavya, Güney Amerika, Asya vb.) aylardır
+  güncellenmiyor; derleme bunları tarar ve son sonuç/sıradaki fikstür tarihleriyle sitede listeler. Başka izinli
+  ücretsiz kaynak bulunamadı.
+- **Korner, kart, şut, isabetli şut, faul, ofsayt, kulüp oyuncu istatistikleri:** bu verileri içeren ücretsiz
+  kaynaklardan football-data.co.uk otomatik kullanımı yasaklıyor; StatsBomb açık verisi yeniden dağıtımı yasaklıyor,
+  kayıt istiyor ve güncel değil. İzinli güncel kaynak olmadığı için **tahmin üretilmez**; arayüz bunları
+  "hesaplanmıyor" olarak açıkça gösterir.
+- **Ek olaylar** (`engine/extras.py`, JS eşi `site/engine.js`): toplam gol dağılımı, fark, beraberlikte iade,
+  gol yememe, gol yemeden kazanma, tek/çift, ilk golü atan, iki yarıda gol, iki yarıyı kazanma, 15 dakikalık
+  dilimlerde gol ve ilk golün zamanı (dilim payları gol dakikası kayıtlı ≥300 maçtan), penaltıdan gol
+  (penaltı golü payı × gol beklentisi). Penaltı olasılığı kupa sınavında sabit orandan iyi çıkmadı; arayüz bunu
+  rozetle gösterir.
 
 ## 8. Dağıtım
 

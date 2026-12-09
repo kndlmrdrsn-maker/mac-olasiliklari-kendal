@@ -9,7 +9,9 @@ import unicodedata
 
 DROP = {"sk", "fk", "fc", "jk", "as", "a", "s", "sfk", "bb", "afc", "sc", "cd", "cf", "gd", "sbv",
         "sl", "ac", "cs", "de", "da", "e", "mke", "atiker", "aytemiz", "caykur", "medipol",
-        "football", "club", "clube", "futbol", "kulubu", "sad", "65", "1963", "sv", "bv"}
+        "football", "club", "clube", "futbol", "kulubu", "sad", "sv", "bv", "vfl", "ssc", "ss", "us",
+        "calcio", "ogc", "rc", "losc", "kv", "krc", "rsc", "sk", "rcd", "ud", "sd", "ca", "real club",
+        "spvgg", "afc", "cfc", "&", "and", "hove", "tsg", "fsv", "sporting club"}
 
 ALIAS = {
     # Türkiye
@@ -29,6 +31,19 @@ ALIAS = {
     "zwolle": "pec zwolle", "groningen": "groningen", "utrecht": "utrecht", "volendam": "volendam",
     "fortuna": "fortuna sittard", "heerenveen": "heerenveen", "emmen": "emmen", "vvv venlo": "vvv venlo",
     "rkc": "rkc waalwijk", "graafschap": "graafschap", "ado haag": "ado den haag",
+    # Almanya / İngiltere / diğer (sezonlar ve kaynaklar arası yazım farkları)
+    "borussia m gladbach": "borussia monchengladbach", "m gladbach": "borussia monchengladbach",
+    "monchengladbach": "borussia monchengladbach", "bayer leverkusen": "leverkusen", "bayer": "leverkusen",
+    "brighton albion": "brighton", "wolverhampton wanderers": "wolves", "wolverhampton": "wolves",
+    "tottenham hotspur": "tottenham", "spurs": "tottenham", "west ham united": "west ham",
+    "nottingham forest": "nottingham forest", "nott m forest": "nottingham forest",
+    "manchester utd": "manchester united", "man united": "manchester united", "man city": "manchester city",
+    "newcastle united": "newcastle", "atletico madrid": "atletico", "atletico de madrid": "atletico",
+    "athletic bilbao": "athletic", "athletic club": "athletic", "internazionale": "inter", "inter milan": "inter",
+    "milan": "milan", "paris saint germain": "psg", "paris sg": "psg", "olympique lyonnais": "lyon",
+    "olympique marseille": "marseille", "olympique de marseille": "marseille", "bayern munich": "bayern munchen",
+    "bayern": "bayern munchen", "1899 hoffenheim": "hoffenheim", "tsg hoffenheim": "hoffenheim",
+    "mainz": "mainz", "mainz 05": "mainz", "koln": "koln", "cologne": "koln",
     # Portekiz
     "sport lisboa benfica": "benfica", "benfica": "benfica", "sporting portugal": "sporting", "sporting cp": "sporting", "sporting lisbon": "sporting",
     "sporting braga sc": "braga", "sc braga": "braga", "vitoria sc": "vitoria guimaraes", "fc porto": "porto",
@@ -82,7 +97,7 @@ def canon(name: str) -> str:
     s = _ascii(name).lower()
     s = re.sub(r"\(.*?\)", " ", s)
     s = re.sub(r"[^a-z0-9 ]", " ", s)
-    toks = [t for t in s.split() if t not in DROP]
+    toks = [t for t in s.split() if t not in DROP and not t.isdigit()]
     key = " ".join(toks)
     return ALIAS.get(key, key)
 

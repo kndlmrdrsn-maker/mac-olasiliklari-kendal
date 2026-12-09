@@ -1,24 +1,47 @@
 # Futbol Olasılık Analiz Motoru (FOAM)
 
-Süper Lig öncelikli, istatistiksel maç olasılıkları: maç önü (1X2, skorlar, alt/üst, karşılıklı gol,
-ilk/ikinci yarı, İY/MS, çifte şans, takım golü, handikap), canlı hesap (manuel giriş + tarihsel
-yeniden oynatma) ve kronolojik sınav raporları. Çalışma zamanında hiçbir dil modeline bağlı değildir.
+Lig, kupa ve millî maçlar için istatistiksel maç olasılıkları. Maç başına: 1X2, çifte şans, beraberlikte iade,
+handikap, olası skorlar ve fark, toplam gol dağılımı, alt/üst, karşılıklı gol, takım golü, tek/çift, gol yememe,
+ilk/ikinci yarı ve İY/MS, iki yarıda gol, gol zamanları ve ilk gol, penaltıdan gol, millî maçlarda golcü
+beklentisi. Canlı hesap (manuel giriş + tarihsel yeniden oynatma), hesaplayıcı (kulüp/millî), puan durumu ve
+kronolojik sınav raporları. Çalışma zamanında hiçbir dil modeline veya ücretli API'ye bağlı değildir.
 
-- Teknik kararlar ve gerekçeler: [docs/KARARLAR.md](docs/KARARLAR.md)
+Site: https://kndlmrdrsn-maker.github.io/mac-olasiliklari-kendal/
+
+- Teknik kararlar, kapsam ve kaynaklar: [docs/KARARLAR.md](docs/KARARLAR.md)
 - Sınav raporları: [docs/raporlar/](docs/raporlar/) (her `--evaluate` derlemesinde yeniden üretilir)
 
 ## Sınav özeti (9 Aralık 2026 derlemesi)
 
-Son sınav dönemi 2025-07-01 → bugün; her tahmin yalnızca o haftadan önceki verilerle. Log loss, düşük = iyi.
+Son sınav dönemi 2025-07-01 → bugün; her tahmin yalnızca o maçtan önceki verilerle. Log loss, düşük = iyi.
+Yayın kapısı: en az 100 sınav maçı ve model < frekans; tazelik kapısı: son sonuç ≤ 14 gün.
 
-| Lig | n | Model 1X2 | Elo 1X2 | Lig frekansı 1X2 | Model 2,5 Ü/A | Frekans 2,5 Ü/A | Model KG | Frekans KG | Canlı 45' (maç önü → devre) |
-|---|---|---|---|---|---|---|---|---|---|
-| Süper Lig | 431 | 0,983 | 0,984 | 1,078 | 0,680 | 0,689 | **0,699** | 0,693 | 1,007 → 0,803 (n=126) |
-| Eredivisie | 440 | 1,001 | 1,000 | 1,084 | 0,645 | 0,656 | 0,651 | 0,665 | 0,989 → 0,785 (n=368) |
-| Primeira Liga | 423 | 0,925 | 0,933 | 1,080 | 0,678 | 0,690 | 0,691 | 0,694 | 0,930 → 0,789 (n=368) |
+| Yarışma | n | Model 1X2 log loss | Frekans 1X2 log loss | Durum |
+|---|---|---|---|---|
+| Türkiye · Süper Lig | 431 | 0,983 | 1,077 | yayında |
+| İngiltere · Premier League | 520 | 1,030 | 1,088 | yayında |
+| İngiltere · Championship | 792 | 1,069 | 1,083 | yayında |
+| Almanya · Bundesliga | 414 | 0,982 | 1,067 | yayında |
+| Almanya · 2. Bundesliga | 432 | 1,046 | 1,062 | yayında |
+| İspanya · La Liga | 531 | 0,970 | 1,060 | yayında |
+| İspanya · Segunda División | 462 | 1,057 | 1,078 | veri eski |
+| İtalya · Serie A | 520 | 0,977 | 1,082 | yayında |
+| İtalya · Serie B | 380 | 1,027 | 1,073 | veri eski |
+| Fransa · Ligue 1 | 423 | 0,993 | 1,064 | yayında |
+| Fransa · Ligue 2 | 305 | 1,080 | 1,103 | veri eski |
+| Hollanda · Eredivisie | 440 | 1,001 | 1,084 | yayında |
+| Portekiz · Primeira Liga | 423 | 0,925 | 1,080 | yayında |
+| Yunanistan · Super League | 270 | 0,910 | 1,068 | yayında |
+| İskoçya · Premiership | 116 | 1,040 | 1,104 | veri eski |
+| Çekya · 1. Lig | 135 | 0,985 | 1,076 | yayında |
+| İsviçre · Super League | 77 | 1,062 | 1,107 | kapı geçilemedi |
+| Avusturya · Bundesliga | 282 | 1,055 | 1,073 | yayında |
+| Belçika · Pro League | 241 | 1,037 | 1,086 | veri eski |
+| Kulüp kupaları (ortak model) | 778 | 0,966 | 1,030 | yayında |
+| Millî maçlar | 1535 | 0,848 | 1,048 | yayında |
 
-Kalın: model lig frekansını geçemedi (Süper Lig karşılıklı gol); arayüz bunu ilgili pazarda rozetle gösterir.
-Ayrıntı ve kalibrasyon: `docs/raporlar/`.
+Korner, kart, şut, isabetli şut, faul, ofsayt ve kulüp oyuncu istatistikleri için izinli ücretsiz güncel kaynak
+bulunamadığından bu olaylar **hesaplanmaz**; arayüz bunları açıkça "hesaplanmıyor" olarak gösterir.
 
 ## Hızlı başlangıç (yerel)
 
@@ -54,6 +77,9 @@ engine/            Python motoru
   markets.py       Ortak dağılımdan tüm pazarlar
   baselines.py     Kıyas modelleri (lig frekansı, Elo + sıralı lojit)
   backtest.py      İleri yürüyen sınav, hiperparametre seçimi, canlı yeniden oynatma sınavı
+  clubs.py         Ligler arası kulüp güç puanı, kupa fikstürleri (Avrupa + yerel kupalar), kupa sınavı
+  intl.py          Millî takım Elo'su, golcü payları, millî maç sınavı
+  extras.py        Ek olaylar (gol dağılımı, fark, zamanlama, ilk gol, yarılar, penaltı)
   explain.py       Kurala dayalı Türkçe açıklamalar
   build.py         Uçtan uca akış, tahmin kaydı, site verisi
 site/              Statik arayüz (index.html, app.js, engine.js, style.css, data/*.json)
@@ -92,6 +118,9 @@ Bir GitHub hesabı gerekir (hesap açma/giriş adımı kullanıcıya aittir). S�
 
 - Güncel sezon sonuçları Wikipedia'dan gelir; tarih ve devre skoru içermez (tarih = planlanan fikstür tarihi).
 - Gerçek canlı akış yok; canlı hesap manuel giriş ve tarihsel yeniden oynatma ile çalışır.
-- Korner, kart, şut, oyuncu, kadro, xG, oran: izinli tarihçeli veri olmadığı için kapsam dışı.
-- TFF 1. Lig ve kupa (tur atlama): yetersiz veri nedeniyle kapsam dışı.
+- Korner, kart, şut, faul, ofsayt, kulüp oyuncuları, kadro, xG, oran: izinli tarihçeli veri olmadığı için hesaplanmaz.
+- Kapsam dışı ligler ve gerekçeleri sitede "Kapsam ve kaynaklar" sekmesinde listelenir (kaynakta güncel
+  sonuç olmayan ligler, sınavı geçemeyen ligler, izinli kaynağı olmayan ülkeler).
+- Kupalarda takımlardan birinin son 365 günde kapsanan maçlarda en az 10 kaydı yoksa maç listelenir, analiz edilmez.
+- Kupa maçlarında tur atlama (uzatma/penaltı) hesaplanmaz; olasılıklar 90 dakika içindir.
 - Olasılıklar bilgi amaçlıdır; bahis tavsiyesi değildir.

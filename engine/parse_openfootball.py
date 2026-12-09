@@ -67,8 +67,8 @@ def _assign_goals(block: str, hg: int, ag: int, hth, hta):
     return [{"min": mn, "extra": ex, "team": t} for mn, ex, t in goals]
 
 
-def parse_file(path: Path, league: str) -> list[dict]:
-    season = re.match(r"(\d{4}-\d{2})", path.name).group(1)
+def parse_file(path: Path, league: str, season: str | None = None) -> list[dict]:
+    season = season or re.match(r"(\d{4}-\d{2})", path.name).group(1)
     lines = path.read_text(encoding="utf-8").splitlines()
     matches: list[dict] = []
     cur_date = None
@@ -118,6 +118,7 @@ def parse_file(path: Path, league: str) -> list[dict]:
         if mn:
             note = mn.group(1).strip().lower()
             s = s[:mn.start()].rstrip()
+        s = re.sub(r"\s+@\s.*$", "", s)  # saha / seyirci notu
         m = RE_TIME.match(s)
         body = s
         if m:

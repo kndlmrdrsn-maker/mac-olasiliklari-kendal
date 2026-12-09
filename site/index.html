@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Maç Olasılıkları</title>
-<meta name="claude:search" content="Futbol maçları için istatistiksel olasılık panosu: Süper Lig başta olmak üzere fikstürden maç seçilir, ev sahibi-beraberlik-deplasman, skor, alt/üst, karşılıklı gol, ilk yarı ve İY/MS olasılıkları görülür. Canlı hesaplayıcı ve tarihsel yeniden oynatma ile dakika ve skora göre olasılıklar güncellenir. Saha yeşili bantlı, skor ızgaralı bir maç programı görünümündedir; doğrulama sekmesi kronolojik sınav sonuçlarını gösterir.">
+<meta name="claude:search" content="Futbol maçları için istatistiksel olasılık panosu: lig, kupa, Avrupa kupası ve millî maçlar tarih, ülke ve turnuvaya göre listelenir; takım aranır, lig filtrelenir. Maç seçilince sonuç, skor, yarılar, gol sayıları, gol zamanları, karşılıklı gol, alt/üst ve penaltı olasılıkları sade Türkçe ile gösterilir. Kulüp ve millî takım hesaplayıcısı, canlı hesap, kronolojik sınav ve kapsam sayfası vardır.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&family=Barlow+Condensed:wght@600;700&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -15,33 +15,40 @@
   <div class="row">
     <div>
       <h1>Maç Olasılıkları</h1>
-      <p>Takım gücü, skor dağılımı ve kronolojik sınavla doğrulanmış istatistik modeli. Bahis tavsiyesi değildir.</p>
+      <p>Lig, kupa ve millî maçlar için kronolojik sınavdan geçmiş istatistik modelleri. Bahis tavsiyesi değildir.</p>
     </div>
     <div class="fresh" id="fresh" role="status">Veri yükleniyor…</div>
   </div>
-  <nav class="lg" id="leagues" aria-label="Lig seçimi"></nav>
 </header>
 <nav class="tabs" aria-label="Bölümler"><div class="in" id="tabs">
   <button data-tab="maclar" aria-selected="true">Maçlar</button>
-  <button data-tab="canli" aria-selected="false">Canlı ve yeniden oynatma</button>
+  <button data-tab="hesap" aria-selected="false">Hesaplayıcı</button>
+  <button data-tab="canli" aria-selected="false">Canlı</button>
   <button data-tab="dogrulama" aria-selected="false">Doğrulama</button>
   <button data-tab="puan" aria-selected="false">Puan durumu</button>
-  <button data-tab="kaynaklar" aria-selected="false">Kaynaklar ve sınırlar</button>
+  <button data-tab="kapsam" aria-selected="false">Kapsam ve kaynaklar</button>
 </div></nav>
 <main>
   <div id="global-alert"></div>
   <section id="v-maclar">
+    <div class="filters" role="search">
+      <label class="grow">Takım ara<input id="q" type="search" placeholder="Takım adı yazın" autocomplete="off"></label>
+      <label>Ülke<select id="f-country"></select></label>
+      <label>Turnuva<select id="f-comp"></select></label>
+      <label>Gün<select id="f-day"></select></label>
+    </div>
     <div class="grid">
-      <div><div class="list" id="fixtures"><div class="empty">Fikstür yükleniyor…</div></div></div>
+      <div><div class="list" id="fixtures"><div class="empty">Maçlar yükleniyor…</div></div></div>
       <div id="detail"></div>
     </div>
   </section>
+  <section id="v-hesap" class="hide"></section>
   <section id="v-canli" class="hide"></section>
   <section id="v-dogrulama" class="hide"></section>
   <section id="v-puan" class="hide"></section>
-  <section id="v-kaynaklar" class="hide"></section>
+  <section id="v-kapsam" class="hide"></section>
 </main>
-<footer id="foot">Tüm olasılıklar merkezî olarak hesaplanır; sayfa dış servis veya yapay zekâ modeli çağırmaz.</footer>
+<footer id="foot">Tüm olasılıklar merkezî olarak hesaplanır; sayfa dış servis veya yapay zekâ modeli çağırmaz. Olasılık bir kesinlik değildir; tek maçta her sonuç mümkündür.</footer>
 <script src="engine.js"></script>
 <script src="app.js"></script>
 </body>
