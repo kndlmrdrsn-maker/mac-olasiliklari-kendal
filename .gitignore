@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# Ham kaynak dosyaları her derlemede yeniden indirilir (Wikipedia metni yeniden yayımlanmaz)
+data/raw/
+data/build_log.txt
+.claude/

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maç Olasılıkları</title>
+<meta name="claude:search" content="Futbol maçları için istatistiksel olasılık panosu: Süper Lig başta olmak üzere fikstürden maç seçilir, ev sahibi-beraberlik-deplasman, skor, alt/üst, karşılıklı gol, ilk yarı ve İY/MS olasılıkları görülür. Canlı hesaplayıcı ve tarihsel yeniden oynatma ile dakika ve skora göre olasılıklar güncellenir. Saha yeşili bantlı, skor ızgaralı bir maç programı görünümündedir; doğrulama sekmesi kronolojik sınav sonuçlarını gösterir.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&family=Barlow+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="top">
+  <div class="row">
+    <div>
+      <h1>Maç Olasılıkları</h1>
+      <p>Takım gücü, skor dağılımı ve kronolojik sınavla doğrulanmış istatistik modeli. Bahis tavsiyesi değildir.</p>
+    </div>
+    <div class="fresh" id="fresh" role="status">Veri yükleniyor…</div>
+  </div>
+  <nav class="lg" id="leagues" aria-label="Lig seçimi"></nav>
+</header>
+<nav class="tabs" aria-label="Bölümler"><div class="in" id="tabs">
+  <button data-tab="maclar" aria-selected="true">Maçlar</button>
+  <button data-tab="canli" aria-selected="false">Canlı ve yeniden oynatma</button>
+  <button data-tab="dogrulama" aria-selected="false">Doğrulama</button>
+  <button data-tab="puan" aria-selected="false">Puan durumu</button>
+  <button data-tab="kaynaklar" aria-selected="false">Kaynaklar ve sınırlar</button>
+</div></nav>
+<main>
+  <div id="global-alert"></div>
+  <section id="v-maclar">
+    <div class="grid">
+      <div><div class="list" id="fixtures"><div class="empty">Fikstür yükleniyor…</div></div></div>
+      <div id="detail"></div>
+    </div>
+  </section>
+  <section id="v-canli" class="hide"></section>
+  <section id="v-dogrulama" class="hide"></section>
+  <section id="v-puan" class="hide"></section>
+  <section id="v-kaynaklar" class="hide"></section>
+</main>
+<footer id="foot">Tüm olasılıklar merkezî olarak hesaplanır; sayfa dış servis veya yapay zekâ modeli çağırmaz.</footer>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

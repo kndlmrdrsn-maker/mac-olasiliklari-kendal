@@ -1,0 +1,128 @@
+# Teknik kararlar ve gerekçeleri
+
+Bu belge, sistemi devralacak kişinin "neden böyle?" sorusuna cevap verir. Sayısal sınav
+sonuçları `docs/raporlar/sinav_<lig>.md` dosyalarında, her derlemede yeniden üretilir.
+
+## 1. Mimari: statik site + merkezî toplu hesaplama
+
+- **Karar:** Tüm veri alımı ve model hesabı bir Python toplu işinde (`python -m engine.build`)
+  merkezî olarak yapılır; çıktılar `site/data/*.json` dosyalarına yazılır. Site saf HTML/JS'dir,
+  sunucu tarafı kod yoktur.
+- **Neden:** Bütçe sıfır; statik site ücretsiz barındırılabilir (GitHub Pages, Claude Artifact).
+  Aynı veri/model sürümü tüm kullanıcılarla paylaşılır; kullanıcı isteği hiçbir zaman veri
+  kaynağına gitmez (kota/izin sorunu yok). Skor modelleri CPU'da milisaniyeler sürer, GPU gerekmez.
+- **Canlı hesap tarayıcıda:** `site/engine.js`, `engine/model.py` içindeki `joint()` ve
+  `next_goal()` fonksiyonlarının birebir JS karşılığıdır. Eşdeğerlik `tests/test_engine.py::test_js_engine_parity`
+  ile sınanır (5 durumda 8 olasılık, tolerans 2e-5).
+- **LLM bağımlılığı yok:** Açıklamalar `engine/explain.py` içinde kural/şablonla sayılardan üretilir.
+
+## 2. Veri kaynakları
+
+| Kaynak | Kullanım | Lisans / koşul | Karar |
+|---|---|---|---|
+| OpenFootball `europe` | Geçmiş sezonlar, fikstür tarihleri, devre skorları, (2026-27 ilk 4 hafta) gol dakikaları | CC0 1.0 | **Birincil** |
+| İngilizce Wikipedia sezon sayfası sonuç matrisi | OpenFootball'da sonucu eksik geçmiş maçlar | Metin CC BY-SA 4.0; skorlar olgusal veri | **Tamamlayıcı**, çapraz kontrollü |
+| Football-Data.co.uk | — | Sayfa: veri "private individuals only, NOT commerical or data training products using automated bots/scrapers/AI" | **Kullanılmadı** |
+| API-Football vb. | — | Hesap/anahtar gerekir; yayın lisansı vermez | **Kullanılmadı** |
+
+Bulgular (9 Aralık 2026 itibarıyla):
+- OpenFootball'un otomatik güncellemesi 6 Ekim 2026'da durmuş. Süper Lig 2026-27 dosyasında yalnızca
+  1-4. haftaların sonuçları var; 2025-26 dosyası 99/306 maçta kalmış; 2021-22 ve 2022-23 sezonları yok.
+- Wikipedia matrisi 7 Aralık 2026'ya kadar güncel. Çakışan maçlarda iki kaynak karşılaştırıldı:
+  Süper Lig 2025-26'da 99/99, 2026-27'de 36/36, 2024-25'te 337/338 uyumlu (tek fark Göztepe–Adana
+  Demirspor: hükmen sonuç düzeltmesi). Eredivisie 2026-27 63/63, 2025-26 305/305; Primeira Liga
+  2026-27 62/62 uyumlu.
+- Veri tazeliği kapısı: güncel sezonun son sonucu 14 günden eskiyse lig "veri eski" olarak işaretlenir
+  ve tahminler kayda alınmaz (ör. ilk derlemede "Sporting CP" adı eşleşmediği için Primeira Liga 80 gün
+  eski kalmıştı; ad eşlemesi düzeltildi).
+- Kural (`engine/data.py`): Wikipedia yalnızca OpenFootball'da sonucu eksik maçları doldurur; çakışan
+  maçlarda uyuşmazlık oranı %2'yi aşarsa o sezon Wikipedia kullanılmaz ve uyarı yayımlanır.
+- Wikipedia matrisinde tarih ve devre skoru yok. Bu maçların tarihi OpenFootball fikstüründeki
+  **planlanan** tarihtir (`date_approx=True`). Ertelenen maçlarda birkaç günlük hata olabilir; sınav
+  raporu bu maçların oranını gösterir.
+- Ham Wikipedia metni depoya işlenmez (`.gitignore`); yalnızca türetilmiş skorlar kullanılır.
+
+## 3. Model
+
+**Ortak skor dağılımı (tek kaynak):** Her maç için ilk yarı skoru ve (devre durumuna koşullu)
+ikinci yarı skoru modellenir; maç sonu skoru ikisinin toplamıdır. 1X2, çifte şans, alt/üst,
+karşılıklı gol, takım golü, handikap, ilk yarı, ikinci yarı, İY/MS ve "daha çok gol olacak yarı"
+aynı tablodan türetilir; bu yüzden birbirleriyle tutarlıdır (testlerle doğrulanır).
+
+- İlk yarı: Poisson(λ·φ); ikinci yarı: Poisson(λ·(1−φ)·k[durum]), durum = devre sonunda önde / eşit / geride.
+  φ ve k, eğitim penceresindeki devre skorlu maçlardan ağırlıklı en çok olabilirlikle tahmin edilir.
+  Süper Lig'de (son eğitim) ev sahibi devrede gerideyse ikinci yarı gol hızı ~%19 artıyor, öndeyse ~%19 düşüyor.
+- **Gol beklentisi λ** iki bileşenin log-ölçekte harmanıdır (ağırlık α seçim döneminde belirlenir):
+  1. Zaman ağırlıklı (w = e^(−ξ·gün)), ridge cezalı Poisson regresyonu: lig düzeyi, iç saha, takım hücum/savunma.
+  2. Elo→gol: gol farkı ağırlıklı Elo reytingi (K=20, iç saha 60, yeni takım 1450, sezon başında
+     ortalamaya 1/3 geri çekme); reyting farkı Poisson GLM ile ev/deplasman gol beklentisine çevrilir.
+- **Neden harman:** İlk denemede saf Poisson güçleri 1X2'de Elo kıyas modelinin gerisinde kaldı ve
+  2,5 alt/üstte lig frekansını geçemedi. Elo bileşeni eklenince her ikisi de iyileşti (bkz. sınav raporu
+  "Yalnız Poisson güçleri" satırı). Elo'yu yalnızca 1X2 veren ayrı bir model yerine gol beklentisine
+  çevirmek, tüm pazarların ortak dağılımdan türetilmesini korur.
+- **Dixon–Coles ρ:** Her eğitimde tahmin edilir ama yalnızca seçim döneminde ölçüt toplamında
+  >0,002 nat kazanç sağlarsa kullanılır. Süper Lig ve Primeira Liga'da kazanç sağlamadı → kapalı;
+  Eredivisie'de sağladı → açık. Açıkken İY/MS tablosu, hem ilk yarı (satır) hem maç sonu (sütun)
+  marjinallerine oransal uydurma (IPF) ile yeniden dengelenir; tutarlılık testle doğrulanır.
+- **Seçilen modeller (seçim dönemi 2023-24):** Süper Lig ξ=0,001, α=1 (Elo→gol); Eredivisie ξ=0,003,
+  α=0,5, DC açık; Primeira Liga ξ=0,002, α=0,25. Hepsinde ridge=2, yeni takım ofseti kapalı.
+- **Sıcaklık ölçekleme (kalibrasyon):** Kalibrasyon döneminde ölçülür, son sınavdaki etkisi raporlanır;
+  ortak dağılımın tutarlılığını bozacağı ve kazanç küçük olduğu için uygulanmaz.
+- **Kullanılmayan değişkenler:** derbi, hava, kadro, sakatlık, xG, oran. İzinli tarihçeli veri olmadığı
+  için katkıları ölçülemez; test edilmeden sabit etki atanmadı. Kırmızı kart: canlı modelde yok, çünkü
+  elimizdeki veride kart olayı yok ve etkisi sınanamaz.
+
+## 4. Doğrulama protokolü
+
+- **Kronolojik, ileri yürüyen sınav** (`engine/backtest.py`): test maçları haftalık bloklara ayrılır; her
+  blok için model yalnızca blok başlangıcından ÖNCEKİ maçlarla yeniden eğitilir. Her kayıtta
+  `train_max < tarih` doğrulanır; ayrıca `test_no_leakage_future_rows_do_not_change_fit` gelecekteki
+  satırları bozup modelin değişmediğini sınar.
+- **Ayrık dönemler:** seçim 2023-07→2024-07, kalibrasyon 2024-07→2025-07, son sınav 2025-07→bugün.
+  Hiperparametre ızgarası (ξ × ridge × yeni takım × α, ardından DC) yalnızca seçim dönemi skoruyla seçilir.
+- **Ölçüler:** log loss (birincil), Brier, RPS, isabet, kalibrasyon eğrisi + ECE; pazarlar için ayrı log loss.
+- **Kıyaslar:** lig frekansı (bilgisiz), Elo + sıralı lojit (aynı haftalık bilgi kesitiyle), yalnız Poisson güçleri.
+  Oran verisi olmadığı için marjı arındırılmış piyasa kıyası yapılamadı.
+- **Yayın kapısı:** Bir lig, son sınavda ≥100 maç ve 1X2 log loss'ta lig frekansını geçmezse "kapalı"
+  olarak işaretlenir ve tahminleri kayda alınmaz.
+- **Pazar düzeyinde dürüstlük:** Arayüzde her sınanan pazarın yanında son sınav sonucu rozet olarak
+  gösterilir; ör. karşılıklı gol pazarında model lig frekansını geçemediyse bu açıkça yazılır.
+
+## 5. Tahmin kaydı ve "öğrenme"
+
+- `data/state/predictions_<lig>.jsonl` ekleme-yalnız kayıttır. Her derlemede, başlama anından önce
+  yapılan tahminler (maç kimliği, model sürümü, veri imzası, zaman) yazılır. Saat bilinmiyorsa güvenli
+  son an "planlanan tarih − 3 gün"dür. GitHub Actions bu dosyayı her çalıştırmada depoya işler; commit
+  zamanı tahminin sonuçtan önce yapıldığının bağımsız kanıtıdır.
+- Sonuçlar geldikçe "ileriye dönük sınav" (Doğrulama sekmesi) dolar.
+- `data/state/first_seen_<lig>.json`: sonucun sisteme ilk girdiği zaman (olay zamanından ayrı) ve
+  kaynaktaki sonradan düzeltmeler (ör. hükmen, hatalı giriş) iz olarak tutulur.
+- **Model davranışı tek sonuca göre değişmez:** Hiperparametreler `models/<lig>.json` içinde dondurulur;
+  günlük derleme yalnızca aynı tanımla parametreleri yeni veriyle yeniden tahmin eder. Seçim yalnızca
+  `--select` ile, tercihen sezon sonunda ve tüm dönem sınavı yeniden çalıştırılarak yapılır.
+
+## 6. Canlı analiz
+
+- İzinli ve ücretsiz canlı veri akışı bulunamadı. Bu yüzden canlı hesap iki modda: **manuel giriş**
+  (dakika, skor, devre skoru) ve **tarihsel yeniden oynatma** (gol dakikası kayıtlı maçlar). Arayüz bunu
+  açıkça yazar.
+- Model: maç önü λ'lar + kalan süre oranı + mevcut skor + (ikinci yarıda) devre durumu. Yarı içinde gol
+  yoğunluğu sabit varsayılır (dakika profili için yeterli veri yok: yalnızca 27 maçta gol dakikası var).
+- Sınav: 45. dakikada tüm devre skorlu maçlarda; 15/30/60/75. dakikalarda yalnızca gol dakikalı maçlarda.
+  Gerçek canlı gecikme ölçülmez (olay zamanları sonradan kaydedilmiş veriden gelir).
+
+## 7. Lig kapsamı
+
+- **Süper Lig:** öncelikli, yayında (kapıyı geçerse).
+- **Eredivisie, Primeira Liga:** OpenFootball'da 2018-19'dan kesintisiz geçmiş + Wikipedia ile güncel sezon;
+  aynı protokolle sınanır, kapıyı geçerse yayımlanır.
+- **TFF 1. Lig:** OpenFootball'da yalnızca 2019-20 var; tarihli geçmiş ve güncel sezon yok → kapsam dışı.
+- **Kupa / tur atlama:** yalnızca 2024-25 kupa verisi var → kapsam dışı.
+- **Korner, kart, şut, oyuncu olayları:** izinli tarihçeli veri yok → tahmin üretilmez.
+
+## 8. Dağıtım
+
+- **Claude Artifact** (bu oturumda yayımlandı): statik anlık görüntü; Anthropic barındırır, bilgisayara
+  bağlı değil. Kendiliğinden güncellenmez.
+- **GitHub Pages + Actions** (`.github/workflows/update.yml`): günlük otomatik güncelleme ve yayın. Açık
+  depoda ücretsizdir. Kurulum için bir GitHub hesabı ve depo gerekir (README'deki adımlar).
