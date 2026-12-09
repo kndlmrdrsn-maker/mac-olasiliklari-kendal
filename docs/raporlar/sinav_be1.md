@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — Belçika Pro League
 
-Üretim: 2026-12-09T21:11:40Z · Model: `xi=0.001,ridge=8.0,new=1,dc=0,alpha=0.5`
+Üretim: 2026-12-09T23:43:56Z · Model: `xi=0.001,ridge=8.0,new=1,dc=0,alpha=0.5`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 

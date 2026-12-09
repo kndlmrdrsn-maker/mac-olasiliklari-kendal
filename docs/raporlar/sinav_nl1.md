@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — Hollanda Eredivisie
 
-Üretim: 2026-12-09T21:08:30Z · Model: `xi=0.003,ridge=2.0,new=0,dc=1,alpha=0.5`
+Üretim: 2026-12-09T23:41:01Z · Model: `xi=0.003,ridge=2.0,new=0,dc=1,alpha=0.5`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 

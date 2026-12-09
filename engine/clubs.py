@@ -26,7 +26,7 @@ import numpy as np
 
 from . import fetch
 from .backtest import _record, score_records, calibration, _y
-from .config import CC_COUNTRY, CUP_SEASONS, CUPS, EURO_OF_FIRST, LEAGUES, season_dash
+from .config import CC_COUNTRY, CUP_SEASONS, CUPS, INTL_CLUB, EURO_OF_FIRST, LEAGUES, season_dash
 from .markets import from_joint
 from .metrics import logloss
 from .model import _fit_elo_goals, fit_half_params, joint
@@ -130,7 +130,7 @@ def european_matches(res: Resolver, offline: bool) -> tuple[list[dict], list[dic
 def wiki_cup_pages(comp: str, season: str, pages: list[str], res: Resolver, country: str, offline: bool):
     out, srcs = [], []
     for i, tpl in enumerate(pages):
-        page = tpl.replace("{y}", season_dash(season))
+        page = tpl.replace("{y}", season_dash(season)).replace("{cy}", season[:4]).replace("{y2}", str(int(season[:4]) + 1))
         try:
             p = fetch.wikipedia_wikitext(page, f"{comp}{i}", season, offline=offline)
             boxes = parse_football_boxes(p.read_text(encoding="utf-8"))
@@ -140,8 +140,9 @@ def wiki_cup_pages(comp: str, season: str, pages: list[str], res: Resolver, coun
         meta = fetch.read_meta(p)
         srcs.append({k: meta.get(k) for k in ("source", "page", "url", "license", "fetched_at", "source_updated_at")} | {"matches": len(boxes)})
         for k, b in enumerate(boxes):
-            hc = CC_COUNTRY.get(b.get("home_cc")) if country == "Avrupa" else country
-            ac = CC_COUNTRY.get(b.get("away_cc")) if country == "Avrupa" else country
+            intl = country == "Avrupa" or comp in INTL_CLUB
+            hc = CC_COUNTRY.get(b.get("home_cc")) if intl else country
+            ac = CC_COUNTRY.get(b.get("away_cc")) if intl else country
             hg = res.gid(b["home_raw"], hc, b["home_target"], b.get("home_cc"))
             ag = res.gid(b["away_raw"], ac, b["away_target"], b.get("away_cc"))
             m = dict(b)
@@ -156,7 +157,7 @@ def wiki_cup_pages(comp: str, season: str, pages: list[str], res: Resolver, coun
 def domestic_cups(res: Resolver, offline: bool) -> tuple[list[dict], list[dict]]:
     out, srcs = [], []
     for comp, cfg in CUPS.items():
-        if cfg["country"] == "Avrupa":
+        if comp in ("ucl", "uel", "uecl"):
             continue
         for season in CUP_SEASONS:
             ms, s2 = wiki_cup_pages(comp, season, cfg["pages"], res, cfg["country"], offline)

@@ -29,7 +29,17 @@ RE_MIN = re.compile(r"(\d+)'?(?:\s*\+\s*(\d+))?'")
 
 def season_year(season: str, month: int) -> int:
     y1 = int(season[:4])
+    if "-" not in season:  # takvim yılı sezonu (ör. "2026")
+        return y1
     return y1 if month >= 7 else y1 + 1
+
+
+def season_key(season: str) -> str:
+    """Takvim yılı sezonlarını iç anahtara çevirir: "2026" -> "2026-27" (güncel sezon ile aynı anahtar)."""
+    if "-" in season:
+        return season
+    y = int(season)
+    return f"{y}-{str(y + 1)[2:]}"
 
 
 def _minutes(text: str) -> list[tuple[int, int]]:
@@ -68,7 +78,7 @@ def _assign_goals(block: str, hg: int, ag: int, hth, hta):
 
 
 def parse_file(path: Path, league: str, season: str | None = None) -> list[dict]:
-    season = season or re.match(r"(\d{4}-\d{2})", path.name).group(1)
+    season = season or re.match(r"(\d{4}(?:-\d{2})?)_", path.name).group(1)
     lines = path.read_text(encoding="utf-8").splitlines()
     matches: list[dict] = []
     cur_date = None
@@ -93,7 +103,7 @@ def parse_file(path: Path, league: str, season: str | None = None) -> list[dict]
                 cands = [int(yr)]
             else:  # yıl yazılmamışsa: sezonun iki yılından hafta günü tutanı seç
                 y0 = season_year(season, month)
-                cands = [y0] + [y for y in (int(season[:4]), int(season[:4]) + 1) if y != y0]
+                cands = [y0] if "-" not in season else [y0] + [y for y in (int(season[:4]), int(season[:4]) + 1) if y != y0]
             cur_date = None
             for year in cands:
                 d = date(year, month, int(day))
@@ -148,7 +158,7 @@ def parse_file(path: Path, league: str, season: str | None = None) -> list[dict]
         if hg is not None and x is None and hg == 0 and ag == 0:
             x, y = 0, 0  # 0-0 maçta devre skoru zorunlu olarak 0-0
         matches.append({
-            "league": league, "season": season, "round": cur_round,
+            "league": league, "season": season_key(season), "round": cur_round,
             "date": cur_date.isoformat(), "time": cur_time,
             "home_raw": h.strip(), "away_raw": a.strip(),
             "hg": hg, "ag": ag,

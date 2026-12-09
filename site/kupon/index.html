@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kupon Oluşturucu</title>
-  <link rel="stylesheet" href="kupon.css?v=3">
-  <script src="kupon-core.js?v=3" defer></script>
-  <script src="kupon.js?v=3" defer></script>
+  <link rel="stylesheet" href="kupon.css?v=4">
+  <script src="kupon-core.js?v=4" defer></script>
+  <script src="kupon.js?v=4" defer></script>
 </head>
 <body>
   <main class="kupon" id="kupon" data-data-root="../data/">
@@ -53,8 +53,17 @@
           <span>Model adil oranı (1 / olasılık)</span>
           <strong id="total-odds">—</strong>
         </div>
+        <div class="slip-total" id="book-row" hidden>
+          <span>Girdiğiniz gerçek oranlarla kupon oranı</span>
+          <strong id="book-odds">—</strong>
+        </div>
+        <div class="slip-total" id="ev-row" hidden>
+          <span>Beklenen değer (model olasılığı × gerçek oran − 1)</span>
+          <strong id="ev">—</strong>
+        </div>
         <p class="fine">Maçlar birbirinden bağımsız kabul edilir; toplam olasılık seçimlerin olasılıklarının çarpımıdır.
-          Gerçek bahis oranı gösterilmez: izinli ve ücretsiz bir oran kaynağı yoktur.</p>
+          Gerçek bahis oranları otomatik alınmaz: izinli ve ücretsiz bir oran kaynağı yok. Bahis sitesinde gördüğünüz
+          oranı her seçime kendiniz girebilirsiniz; bu oran yalnızca tarayıcınızda kalır ve model olasılığından ayrı gösterilir.</p>
         <p class="fine">Olasılıklar model tahminidir. Sonuçlar garanti değildir.</p>
       </aside>
     </div>

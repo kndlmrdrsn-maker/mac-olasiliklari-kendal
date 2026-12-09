@@ -89,3 +89,6 @@ button:disabled { cursor: default; opacity: .68; }
   .mode { gap: 5px; }
   .mode span { font-size: .83rem; padding-inline: 7px; }
 }
+
+.book { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; margin-top: 8px; }
+.book input { max-width: 9em; min-height: 40px; font: inherit; padding: 4px 8px; border: 1px solid #c9d1c8; border-radius: 8px; }

@@ -6,6 +6,7 @@ on:
   schedule:
     - cron: "20 4 * * *"        # her gün 07:20 (TR)
     - cron: "40 21 * * 5,6,0,1"  # maç günleri akşamı 00:40 (TR) — sonuçlar daha erken görülsün
+    - cron: "10 10,15 * * *"     # 13:10 ve 18:10 (TR): maç öncesi yeni bilgi (saat değişikliği, sonuçlar) tahmine yansısın
   push:                         # kod değişince hemen yayınla (botun GITHUB_TOKEN commit'leri tetiklemez)
     branches: [main]
     paths: ["engine/**", "veri_motoru/**", "site/*.html", "site/*.js", "site/*.css", "site/kupon/**", "site/oran/**", "tests/**", ".github/workflows/**", "requirements.txt"]

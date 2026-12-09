@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import fetch
 from .config import LEAGUES, STATE_DIR, wiki_page
-from .parse_openfootball import parse_file
+from .parse_openfootball import parse_file, season_key
 from .parse_wikipedia import parse_results_matrix, transcluded_tables
 from .teams import canon, display
 
@@ -31,13 +31,13 @@ def league_files(league: str, offline: bool = False) -> tuple[list[tuple[str, Pa
     cfg = LEAGUES[league]
     d = fetch.sync_repo(cfg["repo"], offline=offline)
     pat = str(d / cfg["pattern"].replace("{s}", "*"))
-    rx = re.compile(re.escape(cfg["pattern"]).replace(re.escape("{s}"), r"(\d{4}-\d{2})") + "$")
+    rx = re.compile(re.escape(cfg["pattern"]).replace(re.escape("{s}"), r"(\d{4}(?:-\d{2})?)") + "$")
     out = []
     for f in sorted(glob.glob(pat)):
         rel = Path(f).relative_to(d).as_posix()
         m = rx.search(rel)
-        if m and m.group(1) >= FIRST_SEASON:
-            out.append((m.group(1), Path(f)))
+        if m and season_key(m.group(1)) >= FIRST_SEASON:
+            out.append((m.group(1), Path(f)))  # ham sezon adı: takvim yılı ("2026") ayrıştırıcıya olduğu gibi gider
     meta = {"source": f"openfootball/{cfg['repo']}", "url": f"https://github.com/openfootball/{cfg['repo']}",
             "license": "CC0-1.0 (kamu malı)", "fetched_at": fetch.utcnow_iso(),
             "source_updated_at": fetch.repo_updated_at(d), "source_commit": fetch.repo_commit(d)}

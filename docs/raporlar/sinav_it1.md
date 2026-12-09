@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — İtalya Serie A
 
-Üretim: 2026-12-09T21:06:03Z · Model: `xi=0.003,ridge=2.0,new=0,dc=0,alpha=0.25`
+Üretim: 2026-12-09T23:39:36Z · Model: `xi=0.003,ridge=2.0,new=0,dc=0,alpha=0.25`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 

@@ -41,45 +41,13 @@
 
     add("btts:yes", "Karşılıklı gol", "Var", markets.btts?.yes);
     add("btts:no", "Karşılıklı gol", "Yok", markets.btts?.no);
-    for (const [code, label] of Object.entries({
-      "1X": "Ev sahibi veya beraberlik",
-      "12": "Ev sahibi veya deplasman",
-      "X2": "Beraberlik veya deplasman",
-    })) {
-      add("dc:" + code, "Çifte şans", label, markets.dc?.[code]);
-    }
-
-    for (const [code, label] of Object.entries(outcomes)) {
-      if (code === "D") continue;
-      totals("team_goals:" + code, label + " toplam gol", markets.team_goals?.[code], true);
-    }
-
-    const halfResult = { "1": "Ev sahibi", X: "Beraberlik", "2": "Deplasman" };
-    for (const [key, p] of Object.entries(markets.htft ?? {})) {
-      const [first, final, rest] = key.split("/");
-      if (rest === undefined && halfResult[first] && halfResult[final]) {
-        add("htft:" + key, "İlk yarı / maç sonucu", halfResult[first] + " / " + halfResult[final], p);
-      }
-    }
-
-    for (const [key, label] of Object.entries({ first: "İlk yarı", equal: "Eşit", second: "İkinci yarı" })) {
-      add("more_goals_half:" + key, "Daha çok gol olan yarı", label, markets.more_goals_half?.[key]);
-    }
-
-    for (const [line, p] of Object.entries(markets.handicap?.ah ?? {})) {
-      const n = Number(line);
-      if (!Number.isFinite(n) || Math.abs(n % 1) !== 0.5) continue;
-      const describe = value => (value > 0 ? "+" : "") + lineLabel(value);
-      add("ah:" + line + ":H", "Asya handikapı", "Ev sahibi " + describe(n), p);
-      add("ah:" + line + ":A", "Asya handikapı", "Deplasman " + describe(-n), validProbability(p) ? 1 - p : null);
-    }
-    for (const line of [-1, 1]) {
-      const key = "eu_home_" + (line > 0 ? "+" : "") + line;
-      for (const [code, label] of Object.entries(outcomes)) {
-        add("handicap:" + key + ":" + code, "Avrupa handikapı · ev " + line,
-          label, markets.handicap?.[key]?.[code]);
-      }
-    }
+    // korner, kart, penaltı, duran top: yalnızca sınavı geçen model olasılıkları (lig ortalaması kupona girmez)
+    const ev = markets.events || {};
+    totals("corners", "Toplam korner", ev.corners?.ou);
+    totals("cards", "Toplam sarı kart", ev.cards?.ou);
+    if (ev.red?.model) add("red:yes", "Kırmızı kart", "Var", ev.red.p);
+    if (ev.pen?.model) add("pen:yes", "Penaltı", "Var", ev.pen.p);
+    if (ev.sp?.model) add("sp:yes", "Duran toptan gol", "Var", ev.sp.p);
 
     for (const score of Array.isArray(markets.scores) ? markets.scores : []) {
       if (Number.isInteger(score?.h) && score.h >= 0 && Number.isInteger(score.a) && score.a >= 0) {
@@ -179,7 +147,23 @@
     return [...groups.values()];
   }
 
-  const api = { normalizeMarkets, normalizeFixtures, filterFixtures, autoPick, couponProbability, fairOdds, groupsFromSite };
+  // Kullanıcının girdiği gerçek oran: "1,85" ya da "1.85"; 1,01–1000 arası
+  function parseOdds(text) {
+    if (typeof text !== "string" || !text.trim()) return null;
+    const v = Number(text.trim().replace(",", "."));
+    return Number.isFinite(v) && v >= 1.01 && v <= 1000 ? v : null;
+  }
+  // Girilen oranlarla kupon oranı (çarpım); bir seçimde oran yoksa hesaplanmaz
+  function bookOdds(list) {
+    if (!list.length || list.some(o => o === null)) return null;
+    return list.reduce((a, b) => a * b, 1);
+  }
+  // Beklenen değer: model olasılığı × girilen oran − 1 (pozitifse model oranı değerli görür)
+  function expectedValue(p, odds) {
+    return validProbability(p) && odds ? p * odds - 1 : null;
+  }
+
+  const api = { parseOdds, bookOdds, expectedValue, normalizeMarkets, normalizeFixtures, filterFixtures, autoPick, couponProbability, fairOdds, groupsFromSite };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.KuponCore = api;
 })(globalThis);

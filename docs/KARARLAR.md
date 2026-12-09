@@ -221,3 +221,47 @@ oran kaynağı yoktur.
 **Yapılamayanlar.** Kadro, sakatlık, ceza, haber, korner, kart, şut, faul, ofsayt, xG, taktik ve oran verisi için
 izinli, ücretsiz ve güncel kaynak bulunamadı; bu nedenle bu veriler modele girmez ve kadro açıklandığında tahmin
 güncelleme yapılamaz. Canlı bahis ve otomatik canlı veri kapsam dışıdır.
+
+## 10. v4: odaklı kapsam, korner/kart/penaltı/duran top
+
+**Kapsam.** Dünyanın en önemli 15 ligi, her ülkeden yalnızca en üst lig: İngiltere, İspanya, İtalya, Almanya, Fransa,
+Portekiz, Hollanda, Belçika, Türkiye, Çekya, Yunanistan, İsviçre, Avusturya, İskoçya ve Brezilya. Ölçüt: UEFA ülke
+sıralamasının üst sıraları içinden güncel izinli verisi olanlar ve Avrupa dışından en güçlü lig. İkinci ligler
+kaldırıldı. Kupalar (bu ülkelerin yerel kupaları), UEFA kupaları, UEFA Süper Kupa, FIFA Kıtalararası Kupa, Copa
+Libertadores, Copa Sudamericana, AFC Şampiyonlar Ligi Elit, CAF Şampiyonlar Ligi, CONCACAF Şampiyonlar Kupası, Dünya
+Kupası, Uluslar Ligi ve bütün millî maçlar korunur. Brezilya takvim yılı sezonuyla oynar (dosya "2026" → iç anahtar
+"2026-27"). Yayında olmayan ligin (veri eski / sınav yetersiz) maçları listelenir, tahmin yerine veri durumu gösterilir;
+sınavı geçemeyen ligde veri değiştikçe sınav haftayı beklemeden yinelenir.
+
+**Kaynak değerlendirmesi (10 Aralık 2026).**
+| Kaynak | Koşul | Karar |
+|---|---|---|
+| 11footy (fm-devlab/11footy-dataset) | CC BY-NC 4.0; 5 büyük lig + UEFA kupaları; korner, kart, penaltı, şut durumu, xG, kadro; sürümler birkaç haftada bir | **Kullanıldı**: korner/kart/penaltı/duran top |
+| Football Charts (Zenodo 23348754) | CC BY 4.0; tamamlanmış sezonlar, sezon sonunda yenilenir; korner/kart yok | Kullanılmadı: mevcut kaynakların üstüne güncel veri katmıyor |
+| Football Charts oran arşivi | Ücretli (tek seferlik €199) | Kullanılmadı (bütçe sıfır) |
+| OpenFootballBase-Data | CC BY-SA 4.0; günlük; kadro, sonuç, hakem | Kullanılmadı: güncel sezon sonuçları bizim kaynaklarımızla aynı (OpenFootball + Wikipedia), maç başına korner/kart yok |
+| StatsBomb açık veri | Lisans belgesi (PDF) doğrulanamadı; güncel sezon yok | Kullanılmadı |
+| American Soccer Analysis | Yalnız Kuzey Amerika ligleri; koşullar okunamadı | Kapsam dışı |
+| football-data.co.uk | Koşullar otomatik/bot kullanımını dışlıyor (bkz. §2); sayfalar bu kez 429 döndü | Kullanılmadı |
+| TFF PFDK kararları | Kişisel ve ticari olmayan kullanım, kaynak gösterilerek; otomatik erişim izni belirtilmemiş; serbest metin | Kullanılmadı: güvenilir yapılandırılmış ceza listesi çıkarılamıyor |
+| BBC / Guardian RSS | Bu ortamdan erişilemedi, koşullar doğrulanamadı | Kullanılmadı |
+
+**Olay modeli** (`engine/events.py`). Her yarışmada takımın lehine/aleyhine korner, sarı kart, kırmızı kart, penaltı
+(şut kaydındaki penaltı) ve duran top xG'si; saha ortalamasına oranla, ~170 gün yarı ömürlü ağırlıkla, lig ortalamasına
+büzülerek (seyrek olaylarda güçlü büzme). Sayılar negatif binom (aşırı yayılım veriden), seyrek olaylar Poisson.
+Sınav: 2025-07-01'den bugüne, her ay başında yalnızca önceki maçlarla yeniden kurulan ileri yürüyen sınav; sızıntı
+kontrolü (eğitimdeki son maç < tahmin edilen maç) her derlemede doğrulanır. Bir kategori yalnızca son sınavda
+yarışma frekansından iyi log loss verirse model olasılığı gösterilir; geçemezse son 365 günün yarışma ortalaması
+"lig ortalaması" etiketiyle gösterilir ve kupona girmez.
+
+**Kupon.** Gerçek oran otomatik alınamadığı için (izinli ücretsiz kaynak yok) kullanıcı bahis sitesinde gördüğü
+oranı seçime elle girer. Model olasılığı/adil oran ile gerçek oran ve beklenen değer ayrı satırlarda gösterilir;
+girilen oran yalnızca tarayıcıda kalır. Kupon pazarları odak kategorilerle sınırlandı.
+
+**Güncelleme sıklığı.** Günlük derlemeye ek olarak her gün 13:10 ve 18:10 (TR) ve maç günleri gece derleme çalışır;
+başlama saati değişiklikleri ve yeni sonuçlar maç öncesinde tahmine yansır.
+
+**Yapılamayanlar.** Kadro, sakatlık, ceza ve haber için maç öncesi güncel, otomatik kullanıma izinli ücretsiz kaynak
+yok (11footy'nin eksik oyuncu kayıtları kadrodan çıkarım ve haftalarca geriden geliyor). Gerçek güncel ve geçmiş bahis
+oranları için izinli ücretsiz kaynak yok; oran örüntüsü motoru kullanıcının kendi CSV dosyasıyla çalışmaya devam eder ve
+gerçek oran verisiyle sınanamamıştır. Korner/kart verisi yalnızca 5 büyük lig ve UEFA kupaları için var.

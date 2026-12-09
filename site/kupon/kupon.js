@@ -15,6 +15,7 @@
   const dateText = day => dateFormat.format(new Date(day + "T12:00:00Z"));
   const sortText = (a, b) => a.localeCompare(b, "tr");
   const selected = new Map();
+  const entered = new Map(); // kullanıcının girdiği gerçek oranlar (yalnızca tarayıcıda)
   let mode = "manual";
   let fixtures = [];
 
@@ -178,14 +179,36 @@
       const fair = core.fairOdds(event.probability);
       odds.append(element("dt", "", "Model adil oranı"), element("dd", "", fair === null ? "—" : oddsFormat.format(fair)));
       numbers.append(probability, odds);
-      li.append(header, element("p", "event-label", event.category + " · " + event.label), numbers);
+      const book = element("label", "book");
+      book.append(element("span", "", "Sitedeki gerçek oran (kendiniz girin)"));
+      const input = element("input");
+      input.type = "text";
+      input.inputMode = "decimal";
+      input.placeholder = "örn. 1,85";
+      input.value = entered.get(match.id) ?? "";
+      input.setAttribute("aria-label", matchTitle(match) + " için gerçek oran");
+      input.addEventListener("input", () => { entered.set(match.id, input.value); renderTotals(); });
+      book.append(input);
+      li.append(header, element("p", "event-label", event.category + " · " + event.label), numbers, book);
       return li;
     }));
+    renderTotals();
+  }
 
+  function renderTotals() {
+    const selections = [...selected.values()];
     const total = core.couponProbability(selections);
     $("total-prob").textContent = total === null ? "—" : percentage.format(total);
     const fair = core.fairOdds(total);
     $("total-odds").textContent = fair === null ? "—" : oddsFormat.format(fair);
+    const book = core.bookOdds(selections.map(({ match }) => core.parseOdds(entered.get(match.id) ?? "")));
+    $("book-row").hidden = book === null;
+    $("ev-row").hidden = book === null || total === null;
+    if (book !== null) {
+      $("book-odds").textContent = oddsFormat.format(book);
+      const ev = core.expectedValue(total, book);
+      $("ev").textContent = ev === null ? "—" : (ev >= 0 ? "+" : "") + percentage.format(ev);
+    }
   }
 
   function attachHandlers() {

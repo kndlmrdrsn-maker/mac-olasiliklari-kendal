@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — Türkiye Süper Lig
 
-Üretim: 2026-12-09T21:01:06Z · Model: `xi=0.001,ridge=2.0,new=0,dc=0,alpha=0.75`
+Üretim: 2026-12-09T23:36:54Z · Model: `xi=0.001,ridge=2.0,new=0,dc=0,alpha=0.75`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 

@@ -19,11 +19,12 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
+from . import events as EV
 from . import __version__
 from . import backtest as B
 from . import clubs as C
 from . import intl as I
-from .config import (CUPS, CURRENT_SEASON, GIT_DIR, LEAGUES, REPORTS_DIR, ROOT, SITE_DATA_DIR, STATE_DIR,
+from .config import (CUPS, CURRENT_SEASON, INTL_CLUB, current_season, GIT_DIR, LEAGUES, REPORTS_DIR, ROOT, SITE_DATA_DIR, STATE_DIR,
                      COUNTRY_TR)
 from .data import load_league
 from .explain import describe
@@ -40,13 +41,22 @@ MAX_STALE_DAYS = 14
 EVAL_SCHEMA = 3  # sınav dosyası biçimi; eski biçimdeki dosya bulunursa sınav kendiliğinden yeniden üretilir
 
 
-def needs_eval(args, ev_path) -> bool:
+def needs_eval(args, ev_path, data_core: str | None = None) -> bool:
+    """Sınav yeniden üretilir: istenirse, dosya yoksa/eskiyse ya da son sınav yayın kapısını geçemediyse ve
+    veri o günden beri değiştiyse (yeterli veri birikince sınav kendiliğinden yinelenir, haftayı beklemez)."""
     if args.evaluate or not ev_path.exists():
         return True
     try:
-        return json.loads(ev_path.read_text(encoding="utf-8")).get("schema") != EVAL_SCHEMA
+        ev = json.loads(ev_path.read_text(encoding="utf-8"))
     except Exception:
         return True
+    if ev.get("schema") != EVAL_SCHEMA:
+        return True
+    if data_core and ev.get("data_core") and ev["data_core"] != data_core:
+        tm = ev.get("periods", {}).get("test", {})
+        m, c = tm.get("model") or {}, tm.get("climatology") or {}
+        return not (m.get("n", 0) >= 100 and c and m.get("1x2_logloss", 9) < c.get("1x2_logloss", 0))
+    return False
 
 
 def log(*a):
@@ -259,8 +269,9 @@ def standings(matches, season):
 def predict_fixtures(league, matches, fm: Fitted, hyper: Hyper, today: date, now_utc: str, model_version: str,
                      timing=None, pen=None):
     flags = newcomer_flags(matches)
-    cur = [m for m in matches if m["season"] == CURRENT_SEASON]
-    table = {r["team"]: r for r in standings(matches, CURRENT_SEASON)}
+    cs = current_season(league, today)
+    cur = [m for m in matches if m["season"] == cs]
+    table = {r["team"]: r for r in standings(matches, cs)}
     teams_cur = sorted({m["home"] for m in cur} | {m["away"] for m in cur})
     elo_sorted = sorted(teams_cur, key=lambda t: -fm.elo.get(t, 0))
     elo_rank = {t: k + 1 for k, t in enumerate(elo_sorted)}
@@ -371,7 +382,7 @@ def _today(tz, args):
     return datetime.now(ZoneInfo(tz)).date() if not args.today else date.fromisoformat(args.today)
 
 
-def build_league(lg, matches, qrep, args, now_utc, timing, pen) -> tuple[dict, list]:
+def build_league(lg, matches, qrep, args, now_utc, timing, pen, evm=None) -> tuple[dict, list]:
     cfg = LEAGUES[lg]
     today = _today(cfg["tz"], args)
     sig = data_signature(matches, qrep["sources"], today)
@@ -380,8 +391,10 @@ def build_league(lg, matches, qrep, args, now_utc, timing, pen) -> tuple[dict, l
     hyper = Hyper(**card["hyper"])
     model_version = f"{__version__}|{card['hyper_key']}|{card['selected_at'][:10]}"
     ev_path = SITE_DATA_DIR / f"eval_{lg}.json"
-    if needs_eval(args, ev_path):
+    core = data_signature(matches)
+    if needs_eval(args, ev_path, core):
         ev, test_recs = evaluate(lg, matches, hyper)
+        ev["data_core"] = core
         champ_calib = ev.pop("_calib_recs", None)
         ch = challenge(lg, matches, hyper, champ_calib, card) if args.evaluate else {"promoted": False}
         if ch.get("promoted"):
@@ -400,7 +413,8 @@ def build_league(lg, matches, qrep, args, now_utc, timing, pen) -> tuple[dict, l
     # yayın kapısı: model son sınavda frekans temel modelini 1X2 log loss'ta geçmeli
     tm = ev["periods"]["test"]
     gate_ok = tm["model"]["n"] >= 100 and tm["model"]["1x2_logloss"] < tm["climatology"]["1x2_logloss"]
-    cur = qrep["seasons"].get(CURRENT_SEASON, {})
+    cs = current_season(lg, today)
+    cur = qrep["seasons"].get(cs, {})
     last_res = cur.get("last_result_date")
     stale_days = (today - date.fromisoformat(last_res)).days if last_res else None
     # veri tazeliği kapısı: son sonuç 14 günden eskiyse tahmin yayımlanmaz ve kayda alınmaz
@@ -412,6 +426,10 @@ def build_league(lg, matches, qrep, args, now_utc, timing, pen) -> tuple[dict, l
     preds = predict_fixtures(lg, matches, fm, hyper, today, pred_at, model_version, timing, pen)
     for p in preds:
         p["half"], p["rho"] = None, rho
+        if evm and p.get("markets"):
+            x = EV.for_fixture(evm, p["home"], p["away"])
+            if x:
+                p["markets"]["events"] = x
     n_logged = log_predictions(lg, [dict(p, half=B._half_round(fm.half)) for p in preds], utcnow_iso(), sig) if (gate_ok and fresh_ok) else 0
     for p in preds:
         p.pop("half", None), p.pop("rho", None)
@@ -429,18 +447,26 @@ def build_league(lg, matches, qrep, args, now_utc, timing, pen) -> tuple[dict, l
     recent = sorted((r for r in bt.values() if r["date"] >= (today - timedelta(days=28)).isoformat()),
                     key=lambda r: r["date"], reverse=True)
     status = ("ok" if fresh_ok else "stale") if gate_ok else "gate_failed"
+    # yayında olmayan ligde maçlar listelenir, tahmin yerine veri durumu gösterilir
+    why = (f"Veri eski: bu ligin son sonucu {last_res or 'yok'}" + (f" ({stale_days} gün önce)" if stale_days is not None else "")
+           + ". Güncel sonuçlar gelene kadar tahmin gösterilmiyor." if status == "stale" else
+           f"Sınav yetersiz: model son sınavda ({tm['model']['n']} maç) yayın koşulunu sağlamadı "
+           "(en az 100 maç ve lig frekansından iyi olmak). Veri değiştikçe sınav kendiliğinden yinelenir.")
+    held = [{k: p.get(k) for k in ("id", "status", "date", "time", "round", "kickoff_utc", "time_known", "home", "away")}
+            | {"insufficient": why} for p in preds if p["status"] == "upcoming"] if status != "ok" else []
     payload = {
         "league": lg, "kind": "league", "name": cfg["name"], "country": cfg["country"], "tier": cfg["tier"],
         "generated_at": now_utc, "today": today.isoformat(), "status": status,
         "model_version": model_version, "hyper": card["hyper"], "data_sig": sig,
         "half": fm.half, "rho": rho, "stop": stop, "trained_until": fm.trained_until,
-        "n_train": fm.n_train, "fixtures": preds if status == "ok" else [], "standings": standings(matches, CURRENT_SEASON),
+        "n_train": fm.n_train, "fixtures": preds if status == "ok" else held, "standings": standings(matches, cs),
         "recent_backtest": recent[:40], "replay": replay[-400:],
         "timing": timing, "pen_share": pen,
         "freshness": {"last_result_date": last_res, "stale_days": stale_days,
                       "sources": qrep["sources"], "season_report": cur, "errors": qrep["errors"],
                       "quality": qrep.get("quality")},
         "prospective": prospective_eval(lg, matches), "first_seen": fseen,
+        "events_eval": ev_summary(evm),
         "gate": {"ok": gate_ok, "rule": "Son sınavda en az 100 maç ve 1X2 log loss < lig frekansı",
                  "fresh_ok": fresh_ok, "fresh_rule": f"Son sonuç en fazla {MAX_STALE_DAYS} gün önce"},
     }
@@ -451,13 +477,36 @@ def build_league(lg, matches, qrep, args, now_utc, timing, pen) -> tuple[dict, l
            "test_logloss": tm["model"]["1x2_logloss"], "clim_logloss": tm["climatology"]["1x2_logloss"],
            "test_n": tm["model"]["n"], "errors": qrep["errors"],
            "quality_issues": (qrep.get("quality") or {}).get("issues", []),
-           "missing_result_share": (qrep.get("quality") or {}).get("missing_result_share")}
+           "missing_result_share": (qrep.get("quality") or {}).get("missing_result_share"),
+           "events": ev_summary(evm)}
     log(f"[{lg}] {status}: {len(preds)} fikstür, {n_logged} yeni kayıt, son sonuç {last_res}")
-    lights = [light(p, lg, cfg["name"], cfg["country"], "league") for p in preds if p["status"] == "upcoming"] if status == "ok" else []
+    lights = ([light(p, lg, cfg["name"], cfg["country"], "league") for p in preds if p["status"] == "upcoming"] if status == "ok"
+              else [light(p, lg, cfg["name"], cfg["country"], "league") for p in held])
     return row, lights
 
 
 MAX_CACHE_DAYS = 3
+
+
+def ev_summary(evm):
+    """Korner/kart/penaltı/duran top sınav özeti (site için)."""
+    if not evm:
+        return None
+    return {"categories": evm["summary"]["categories"], "base_recent": evm["summary"].get("base_recent"),
+            "leakage_check": evm["summary"]["leakage_check"], "source": evm["source"], "data_age_days": evm["data_age_days"]}
+
+
+def build_events(today, offline) -> dict:
+    out = {}
+    for comp in EV.ASSETS:
+        try:
+            out[comp] = EV.build(comp, today, offline)
+            c = out[comp]["summary"]["categories"]
+            log(f"[olaylar {comp}] {out[comp]['source']['matches']} maç (son {out[comp]['source']['last_match']}), "
+                f"sınavı geçen: {sorted(k for k, v in c.items() if v['pass'])}")
+        except Exception as e:  # kaynak kesintisi: bu yarışmada olay tahmini yapılmaz
+            log(f"[olaylar {comp}] VERİ ALINAMADI: {e}")
+    return out
 
 
 def cached_league(lg, today: date, now_utc: str, reason: str) -> tuple[dict, list]:
@@ -502,12 +551,14 @@ def _guard(m, tz):
     return kickoff_guard_utc(m, tz) if m.get("date") else None
 
 
-def build_cups(leagues_data, args, now_utc, timing, pen_hint) -> tuple[list, list, dict]:
+def build_cups(leagues_data, args, now_utc, timing, pen_hint, evs=None) -> tuple[list, list, dict]:
     """Avrupa kupaları + yerel kupalar: küresel kulüp modeli."""
     res = C.Resolver(leagues_data)
     euro, s1 = C.european_matches(res, args.offline)
     dom, s2 = C.domestic_cups(res, args.offline)
-    allm = club_gid_matches(leagues_data) + euro + dom
+    # kıta turnuvalarında iki takımı da tanınmayan maçlar modele girmez (yalnızca listelenir)
+    known = lambda m: not (m["comp"] in INTL_CLUB and m["home_gid"].startswith("x:") and m["away_gid"].startswith("x:"))
+    allm = club_gid_matches(leagues_data) + [m for m in euro + dom if known(m)]
     rt = C.run_ratings(allm)
     played = [m for m in allm if m["hg"] is not None and not m.get("awarded") and "_d" in m]
     played.sort(key=lambda m: (m["date"], m["id"]))
@@ -558,6 +609,9 @@ def build_cups(leagues_data, args, now_utc, timing, pen_hint) -> tuple[list, lis
             J = joint(lh, la, gm.half)
             mk = from_joint(J)
             mk["extras"] = extras(lh, la, gm.half, J, timing, pen)
+            x = EV.for_fixture((evs or {}).get(m["comp"]), rec["home"], rec["away"])
+            if x:
+                mk["events"] = x
             hp, ap = rt.pool.get(m["home_gid"]), rt.pool.get(m["away_gid"])
             ctx = {"cup": {"Rh": st["home"][0], "Ra": st["away"][0],
                            "lh_name": LEAGUES[hp]["name"] if hp in LEAGUES else None,
@@ -587,7 +641,8 @@ def build_cups(leagues_data, args, now_utc, timing, pen_hint) -> tuple[list, lis
                "coef": gm.coef, "half": gm.half, "hfa": C.HFA, "timing": timing, "pen_share": pen,
                "n_train": gm.n, "fixtures": allp, "teams": teams,
                "leagues_rating": {k: round(v, 1) for k, v in sorted(rt.L.items(), key=lambda x: -x[1]) if k in LEAGUES},
-               "prospective": prospective_eval("cups", played)}
+               "prospective": prospective_eval("cups", played),
+               "events_eval": {k: ev_summary(v) for k, v in (evs or {}).items() if k in EV.UEFA}}
     jdump(SITE_DATA_DIR / "cups.json", payload)
     log(f"[kupalar] {'ok' if gate_ok else 'kapı geçilemedi'}: {len(allp)} maç ({sum('markets' in p for p in allp)} tahminli), {n_logged} yeni kayıt, {len(teams)} takım")
     return rows, lights, {"played": played}
@@ -656,40 +711,6 @@ def build_intl(args, now_utc, women: bool = False) -> tuple[dict, list]:
     return row, [light(p, cid, "Kadın millî maç" if women else "Millî maç", "Dünya", "intl") for p in preds]
 
 
-def coverage_scan(today: date) -> list[dict]:
-    """OpenFootball depolarındaki TÜM lig dosyalarını tarar: neden kapsanmadığını veriyle gösterir."""
-    from .parse_openfootball import parse_file
-    import re as _re
-    seen = {}
-    for repo in ("europe", "world", "south-america"):
-        base = GIT_DIR / repo
-        if not base.exists():
-            continue
-        for f in base.rglob("*.txt"):
-            rel = f.relative_to(base).as_posix()
-            m = _re.match(r"(?:.*/)?([a-z\-]+)/(\d{4}(?:-\d{2})?)_([a-z0-9.]+)\.txt$", rel)
-            if not m or "rsssf" in rel:
-                continue
-            country, season, code = m.groups()
-            key = (country, code)
-            if key not in seen or season > seen[key][0]:
-                seen[key] = (season, f)
-    rows = []
-    for (country, code), (season, f) in sorted(seen.items()):
-        s2 = season if "-" in season else f"{season}-{str(int(season[2:]) + 1).zfill(2)}"
-        try:
-            ms = parse_file(f, code, s2)
-        except Exception:
-            continue
-        pl = [x["date"] for x in ms if x["hg"] is not None]
-        fu = [x["date"] for x in ms if x["hg"] is None and x["date"] >= today.isoformat()]
-        if "cup" in code:
-            continue
-        rows.append({"country": COUNTRY_TR.get(country, country), "code": code, "season": season,
-                     "last_result": max(pl) if pl else None, "next_fixture": min(fu) if fu else None})
-    return rows
-
-
 def run(args):
     t0 = time.time()
     now_utc = utcnow_iso()
@@ -705,12 +726,13 @@ def run(args):
             row, lights = cached_league(lg, _today(LEAGUES[lg]["tz"], args), now_utc, f"Veri alınamadı: {e}")
             index["competitions"].append(row)
             all_lights += lights
+    evs = build_events(_today("Europe/Istanbul", args), args.offline)
     # kulüp gol zamanlaması: gol dakikası bilinen tüm lig maçları
     club_goals = [m for ms, _ in leagues_data.values() for m in ms if m.get("goals")]
     cup_rows, cup_lights, cupinfo = [], [], {}
     try:
         tmp_timing = timing_shares(club_goals)
-        cup_rows, cup_lights, cupinfo = build_cups(leagues_data, args, now_utc, tmp_timing["shares"] if tmp_timing else None, None)
+        cup_rows, cup_lights, cupinfo = build_cups(leagues_data, args, now_utc, tmp_timing["shares"] if tmp_timing else None, None, evs)
     except Exception as e:
         import traceback
         traceback.print_exc()
@@ -721,7 +743,7 @@ def run(args):
     pen = C.pen_share(club_played) if club_played else None
     for lg, (ms, qrep) in leagues_data.items():
         try:
-            row, lights = build_league(lg, ms, qrep, args, now_utc, timing["shares"] if timing else None, pen)
+            row, lights = build_league(lg, ms, qrep, args, now_utc, timing["shares"] if timing else None, pen, evs.get(lg))
         except Exception as e:
             import traceback
             traceback.print_exc()
@@ -746,13 +768,29 @@ def run(args):
         log("BÜTÜN YARIŞMALAR KESİNTİDE: site verisi yazılmadı, yayın durduruldu")
         raise SystemExit(2)
     index["scorecard"] = league_scorecards(index["competitions"])
+    index["events_scorecard"] = events_scorecard(evs)
     index["timing"] = timing
     index["pen_share"] = pen
-    index["coverage_scan"] = coverage_scan(_today("Europe/Istanbul", args))
     all_lights.sort(key=lambda r: (r["kickoff_utc"] or r["date"], r["comp"], r["id"]))
     jdump(SITE_DATA_DIR / "fixtures.json", {"generated_at": now_utc, "fixtures": all_lights})
     jdump(SITE_DATA_DIR / "index.json", index)
     log(f"bitti ({time.time() - t0:.0f} sn)")
+
+
+def events_scorecard(evs) -> dict:
+    """Korner/kart/penaltı/duran top sınavı: yarışmalar birleşik ve yarışma bazında."""
+    per = {k: v["summary"]["categories"] for k, v in evs.items()}
+    allc = {}
+    for cats in per.values():
+        for c, v in cats.items():
+            a = allc.setdefault(c, {"name": v["name"], "n": 0, "correct": 0, "ll": 0.0, "bl": 0.0, "ece": 0.0})
+            a["n"] += v["n"]; a["correct"] += v["correct"]
+            a["ll"] += v["logloss"] * v["n"]; a["bl"] += v["base_logloss"] * v["n"]; a["ece"] += v["ece"] * v["n"]
+    out = {c: {"name": a["name"], "n": a["n"], "correct": a["correct"], "wrong": a["n"] - a["correct"],
+               "accuracy": round(a["correct"] / a["n"], 4), "logloss": round(a["ll"] / a["n"], 4),
+               "base_logloss": round(a["bl"] / a["n"], 4), "ece": round(a["ece"] / a["n"], 4)} for c, a in allc.items() if a["n"]}
+    return {"all": out, "by_comp": per,
+            "leakage_ok": all(v["summary"]["leakage_check"]["max_train_date_lt_match_date"] for v in evs.values())}
 
 
 def league_scorecards(comps) -> dict:

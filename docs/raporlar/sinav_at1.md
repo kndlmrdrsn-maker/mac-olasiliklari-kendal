@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — Avusturya Bundesliga
 
-Üretim: 2026-12-09T21:11:11Z · Model: `xi=0.002,ridge=2.0,new=1,dc=1,alpha=0.5`
+Üretim: 2026-12-09T23:43:27Z · Model: `xi=0.002,ridge=2.0,new=1,dc=1,alpha=0.5`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 

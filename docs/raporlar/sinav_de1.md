@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — Almanya Bundesliga
 
-Üretim: 2026-12-09T21:03:32Z · Model: `xi=0.003,ridge=2.0,new=0,dc=1,alpha=0.25`
+Üretim: 2026-12-09T23:38:19Z · Model: `xi=0.003,ridge=2.0,new=0,dc=1,alpha=0.25`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 

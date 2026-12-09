@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — İspanya La Liga
 
-Üretim: 2026-12-09T21:04:49Z · Model: `xi=0.001,ridge=2.0,new=0,dc=0,alpha=0.0`
+Üretim: 2026-12-09T23:38:58Z · Model: `xi=0.001,ridge=2.0,new=0,dc=0,alpha=0.0`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 

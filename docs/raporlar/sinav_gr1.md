@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — Yunanistan Super League
 
-Üretim: 2026-12-09T21:09:43Z · Model: `xi=0.002,ridge=2.0,new=0,dc=0,alpha=0.75`
+Üretim: 2026-12-09T23:42:12Z · Model: `xi=0.002,ridge=2.0,new=0,dc=0,alpha=0.75`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 

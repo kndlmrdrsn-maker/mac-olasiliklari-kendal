@@ -34,15 +34,33 @@ test("mevcut maç, yarı ve gol dağılımlarını düz olaylara çevirir", () =
   assert.equal(byId["ou:2.5:over"], 0.52);
   assert.equal(byId["ht_ou:0.5:under"], 0.25);
   assert.equal(byId["h2_ou:1.5:under"], 0.25);
-  assert.equal(byId["team_goals:H:1.5:under"], 0.75);
   assert.equal(byId["btts:yes"], 0.55);
-  assert.equal(byId["dc:1X"], 0.77);
-  assert.equal(byId["htft:X/2"], 0.11);
-  assert.equal(byId["ah:-0.5:A"], 0.5);
-  assert.equal(byId["ah:0.25:A"], undefined);
-  assert.equal(byId["handicap:eu_home_-1:D"], 0.3);
   assert.equal(byId["score:1:1"], 0.13);
-  assert.equal(byId["more_goals_half:second"], 0.48);
+  // kapsam dışı pazarlar (çifte şans, handikap, İY/MS, takım golü) kupona girmez
+  for (const k of ["team_goals:H:1.5:under", "dc:1X", "htft:X/2", "ah:-0.5:A", "handicap:eu_home_-1:D", "more_goals_half:second"]) {
+    assert.equal(byId[k], undefined);
+  }
+});
+
+test("korner/kart model olasılığı kupona girer, lig ortalaması girmez", () => {
+  const byId = Object.fromEntries(core.normalizeMarkets({ events: {
+    corners: { ou: { "9.5": { over: 0.48, under: 0.52 } } }, cards: { ou: { "4.5": { over: 0.38, under: 0.62 } } },
+    red: { p: 0.13, model: true }, pen: { p: 0.19, model: false },
+  } }).map(e => [e.id, e.probability]));
+  assert.equal(byId["corners:9.5:over"], 0.48);
+  assert.equal(byId["cards:4.5:under"], 0.62);
+  assert.equal(byId["red:yes"], 0.13);
+  assert.equal(byId["pen:yes"], undefined);
+});
+
+test("gerçek oran girişi model olasılığından ayrı hesaplanır", () => {
+  assert.equal(core.parseOdds("1,85"), 1.85);
+  assert.equal(core.parseOdds("1.85"), 1.85);
+  assert.equal(core.parseOdds("abc"), null);
+  assert.equal(core.parseOdds("1"), null);
+  assert.equal(core.bookOdds([1.5, 2]), 3);
+  assert.equal(core.bookOdds([1.5, null]), null);
+  assert.ok(Math.abs(core.expectedValue(0.5, 2.2) - 0.1) < 1e-12);
 });
 
 test("korner ve kart yalnızca geçerli motor olayları sağlandığında listelenir", () => {

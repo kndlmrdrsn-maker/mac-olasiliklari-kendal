@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — Portekiz Primeira Liga
 
-Üretim: 2026-12-09T21:09:07Z · Model: `xi=0.002,ridge=2.0,new=0,dc=0,alpha=0.25`
+Üretim: 2026-12-09T23:41:37Z · Model: `xi=0.002,ridge=2.0,new=0,dc=0,alpha=0.25`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 

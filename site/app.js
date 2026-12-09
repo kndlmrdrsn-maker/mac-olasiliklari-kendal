@@ -161,6 +161,33 @@ function bars(items) {
 }
 function sec(title, body, open = false) { return `<details class="sec"${open ? " open" : ""}><summary>${title}</summary><div class="in">${body}</div></details>`; }
 
+const OK = `<span class="badge ok">sınavda ortalamadan iyi</span>`, AVG = `<span class="badge">lig ortalaması</span>`;
+function eventsHtml(v, H, A, penGoal) {
+  if (!v) return `<p class="note">Korner, kart, penaltı ve duran top beklentisi; İngiltere, İspanya, İtalya, Almanya ve Fransa ligleriyle Şampiyonlar, Avrupa ve Konferans Ligi maçları için hesaplanır (maç başına takım istatistiği yalnızca bu yarışmalar için izinli ve ücretsiz kaynakta var). Bu maç için veri yok; değer uydurulmaz.</p>`;
+  const r = [];
+  let out = "";
+  if (v.corners) {
+    const k = v.corners;
+    out += `<h4>Korner ${OK}</h4><div class="two"><div><table class="m"><thead><tr><th>Toplam korner</th><th>Üst</th><th>Alt</th></tr></thead><tbody>
+      ${Object.entries(k.ou).map(([l, o]) => `<tr><td>${l.replace(".", ",")}</td><td>${pct(o.over)}</td><td>${pct(o.under)}</td></tr>`).join("")}</tbody></table></div><div>
+      ${rowsTbl([["Beklenen korner", `${H} ${num(k.exp[0], 1)} · ${A} ${num(k.exp[1], 1)}`],
+                [`Daha çok korner: ${H} / eşit / ${A}`, `${pct(k.more.H)} / ${pct(k.more.D)} / ${pct(k.more.A)}`],
+                [`${H} 4,5 üst korner`, pct(k.team_ou.h["4.5"])], [`${A} 4,5 üst korner`, pct(k.team_ou.a["4.5"])]])}</div></div>`;
+  } else if (v.corners_base != null) r.push([`Toplam korner 9,5 üst ${AVG}`, pct(v.corners_base)]);
+  if (v.cards) {
+    out += `<h4>Sarı kart ${OK}</h4><div class="two"><div><table class="m"><thead><tr><th>Toplam sarı kart</th><th>Üst</th><th>Alt</th></tr></thead><tbody>
+      ${Object.entries(v.cards.ou).map(([l, o]) => `<tr><td>${l.replace(".", ",")}</td><td>${pct(o.over)}</td><td>${pct(o.under)}</td></tr>`).join("")}</tbody></table></div><div>
+      ${rowsTbl([["Beklenen sarı kart", `${H} ${num(v.cards.exp[0], 1)} · ${A} ${num(v.cards.exp[1], 1)}`]])}</div></div>`;
+  } else if (v.cards_base != null) r.push([`Toplam sarı kart 4,5 üst ${AVG}`, pct(v.cards_base)]);
+  if (v.red) r.push([`Maçta kırmızı kart çıkar ${v.red.model ? OK : AVG}`, pct(v.red.p)]);
+  if (v.pen) r.push([`Maçta penaltı kararı çıkar ${v.pen.model ? OK : AVG}`, pct(v.pen.p)]);
+  if (penGoal != null) r.push(["Maçta en az bir penaltı golü", pct(penGoal)]);
+  if (v.sp) r.push([`Duran toptan (korner, serbest vuruş) gol olur ${v.sp.model ? OK : AVG}`, pct(v.sp.p)]);
+  if (v.sp && v.sp.exp) r.push(["Beklenen duran top golü", `${H} ${num(v.sp.exp[0], 2)} · ${A} ${num(v.sp.exp[1], 2)}`]);
+  if (r.length) out += `<h4>Kırmızı kart, penaltı, duran top</h4>` + rowsTbl(r);
+  return out + `<p class="note">"Lig ortalaması" yazanlarda takıma özgü model sınavda yarışma ortalamasından iyi çıkmadı; son 365 günün yarışma ortalaması gösterilir. Veri: 11footy (CC BY-NC 4.0), ${fdate(v.data_until)} tarihine kadar oynanan maçlar.</p>`;
+}
+
 function renderAnalysis(el, c) {
   const m = c.m, x = m["1x2"], e = m.extras || {}, H = esc(c.home), A = esc(c.away);
   const top = m.scores[0];
@@ -169,8 +196,6 @@ function renderAnalysis(el, c) {
     <table><thead><tr><th></th>${grid[0].map((_, j) => `<th>${j}</th>`).join("")}</tr></thead><tbody>
     ${grid.map((r, i) => `<tr><th>${i}</th>${r.map(v => `<td style="background:${heat(v, gmax)}">${v >= 0.005 ? Math.round(v * 100) : ""}</td>`).join("")}</tr>`).join("")}
     </tbody></table></div>`;
-  const ah = m.handicap.ah, eu = m.handicap, hf = m.htft, lab = { "1": c.home, "X": "Beraberlik", "2": c.away };
-  const tg = side => ["0.5", "1.5", "2.5"].map(l => `<td>${pct(m.team_goals[side][l])}</td>`).join("");
   const xgH = m.xg.H, xgA = m.xg.A;
   const quick = `<div class="quick">
     <div><b>${num(xgH, 1)} – ${num(xgA, 1)}</b><span>beklenen gol</span></div>
@@ -178,60 +203,22 @@ function renderAnalysis(el, c) {
     <div><b>${pct(m.ou["2.5"].over)}</b><span>2,5 üst</span></div>
     <div><b>${pct(m.btts.yes)}</b><span>karşılıklı gol</span></div></div>`;
   let s = "";
-  s += sec("Maç sonucu, çifte şans, handikap", rowsTbl([
-    [`${H} kazanır ${badge(c.ev, "1x2")}`, pct(x.H)], ["Beraberlik", pct(x.D)], [`${A} kazanır`, pct(x.A)],
-    [`Çifte şans 1X (${H} kaybetmez)`, pct(m.dc["1X"])], ["Çifte şans 12 (beraberlik olmaz)", pct(m.dc["12"])], [`Çifte şans X2 (${A} kaybetmez)`, pct(m.dc["X2"])],
-    e.dnb ? [`Beraberlikte iade: ${H} / ${A}`, `${pct(e.dnb.H)} / ${pct(e.dnb.A)}`] : null,
-    [`${H} −1,5 (2+ farkla kazanır)`, pct(ah["-1.5"])], [`${H} +1,5 (en fazla 1 farkla kaybeder)`, pct(ah["1.5"])],
-    [`${A} −1,5 (2+ farkla kazanır)`, pct(1 - ah["1.5"])], [`${A} +1,5`, pct(1 - ah["-1.5"])],
-    [`Avrupa handikap ${H} −1: 1 / X / 2`, `${pct(eu["eu_home_-1"].H)} / ${pct(eu["eu_home_-1"].D)} / ${pct(eu["eu_home_-1"].A)}`],
-    [`Avrupa handikap ${H} +1: 1 / X / 2`, `${pct(eu["eu_home_+1"].H)} / ${pct(eu["eu_home_+1"].D)} / ${pct(eu["eu_home_+1"].A)}`],
-  ].filter(Boolean)) + `<p class="note">Çifte şans ve handikap aynı skor tablosundan türetilir; ayrıca sınanmadı.</p>`, true);
-  s += sec(`Olası skorlar ${badge(c.ev, "score")}`, `<div class="two"><div>${sg}</div><div>
-    ${rowsTbl(m.scores.slice(0, 8).map(t => [`${H} ${t.h}-${t.a} ${A}`, pct(t.p)]))}
-    ${e.margin ? `<h4>Fark</h4>${bars([[`${c.home} 3+ farkla`, e.margin["H3+"]], [`${c.home} 2 farkla`, e.margin.H2], [`${c.home} 1 farkla`, e.margin.H1], ["Beraberlik", e.margin.D], [`${c.away} 1 farkla`, e.margin.A1], [`${c.away} 2 farkla`, e.margin.A2], [`${c.away} 3+ farkla`, e.margin["A3+"]]])}` : ""}
-    </div></div><p class="note">Tek bir skorun olasılığı düşüktür; ızgara, maçın olası sonuçlarının dağılımını gösterir.</p>`);
-  s += sec("Gol sayıları, alt/üst, karşılıklı gol", `<div class="two"><div>
-    <table class="m"><thead><tr><th>Toplam gol</th><th>Üst</th><th>Alt</th></tr></thead><tbody>${Object.entries(m.ou).map(([l, v]) => `<tr><td>${l.replace(".", ",")} ${l === "2.5" ? badge(c.ev, "ou") : ""}</td><td>${pct(v.over)}</td><td>${pct(v.under)}</td></tr>`).join("")}</tbody></table>
-    <table class="m"><tbody><tr><td>Karşılıklı gol var ${badge(c.ev, "btts")}</td><td>${pct(m.btts.yes)}</td></tr><tr><td>Karşılıklı gol yok</td><td>${pct(m.btts.no)}</td></tr>
-    ${e.odd_even ? `<tr><td>Toplam gol tek / çift</td><td>${pct(e.odd_even.odd)} / ${pct(e.odd_even.even)}</td></tr>` : ""}</tbody></table>
-    <table class="m"><thead><tr><th>Takım golü (üst)</th><th>0,5</th><th>1,5</th><th>2,5</th></tr></thead><tbody><tr><td>${H}</td>${tg("H")}</tr><tr><td>${A}</td>${tg("A")}</tr></tbody></table>
-    </div><div>${e.total_goals ? `<h4>Toplam gol dağılımı</h4>${bars(e.total_goals.map((v, k) => [k === 6 ? "6+ gol" : `${k} gol`, v]))}` : ""}
-    ${e.clean_sheet ? rowsTbl([[`${H} gol yemez`, pct(e.clean_sheet.H)], [`${A} gol yemez`, pct(e.clean_sheet.A)], [`${H} gol yemeden kazanır`, pct(e.win_to_nil.H)], [`${A} gol yemeden kazanır`, pct(e.win_to_nil.A)]]) : ""}
-    </div></div><p class="note">Beklenen gol: ${H} ${num(xgH, 2)}, ${A} ${num(xgA, 2)}.</p>`);
-  const htftTbl = `<table class="m"><thead><tr><th>İlk yarı ＼ Maç sonu</th><th>1</th><th>X</th><th>2</th></tr></thead><tbody>
-    ${["1", "X", "2"].map(a => `<tr><td>${a} (${esc(lab[a])})</td>${["1", "X", "2"].map(b => `<td>${pct(hf[a + "/" + b])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  s += sec(`Maç sonucu ${badge(c.ev, "1x2")}`, rowsTbl([[`${H} kazanır`, pct(x.H)], ["Beraberlik", pct(x.D)], [`${A} kazanır`, pct(x.A)]]), true);
   s += sec("İlk yarı ve ikinci yarı", `<div class="two"><div>
     <table class="m"><thead><tr><th></th><th>1</th><th>X</th><th>2</th></tr></thead><tbody>
       <tr><td>İlk yarı sonucu ${badge(c.ev, "ht")}</td><td>${pct(m.ht_1x2.H)}</td><td>${pct(m.ht_1x2.D)}</td><td>${pct(m.ht_1x2.A)}</td></tr>
-      <tr><td>Yalnız 2. yarı sonucu</td><td>${pct(m.h2_1x2.H)}</td><td>${pct(m.h2_1x2.D)}</td><td>${pct(m.h2_1x2.A)}</td></tr></tbody></table>
-    <table class="m"><thead><tr><th>Yarıda gol üst</th><th>0,5</th><th>1,5</th><th>2,5</th></tr></thead><tbody>
-      <tr><td>İlk yarı</td>${["0.5", "1.5", "2.5"].map(l => `<td>${pct(m.ht_ou[l])}</td>`).join("")}</tr>
-      <tr><td>2. yarı</td>${["0.5", "1.5", "2.5"].map(l => `<td>${pct(m.h2_ou[l])}</td>`).join("")}</tr></tbody></table>
-    </div><div>${rowsTbl([["Daha çok gol: ilk yarı / eşit / ikinci yarı", `${pct(m.more_goals_half.first)} / ${pct(m.more_goals_half.equal)} / ${pct(m.more_goals_half.second)}`]].concat(e.halves ? [
-      ["İki yarıda da gol olur", pct(e.halves.goal_both)], [`${H} iki yarıda da gol atar`, pct(e.halves.home_scores_both)], [`${A} iki yarıda da gol atar`, pct(e.halves.away_scores_both)],
-      [`${H} iki yarıyı da kazanır`, pct(e.halves.home_wins_both)], [`${A} iki yarıyı da kazanır`, pct(e.halves.away_wins_both)]] : []))}</div></div>
-    <h4>İlk yarı / maç sonu ${badge(c.ev, "htft")}</h4><div class="scroll">${htftTbl}</div>`);
-  if (e.timing || e.first_goal) {
-    s += sec("Gol zamanları ve ilk gol", `<div class="two"><div>
-      ${e.first_goal ? `<h4>İlk golü kim atar?</h4>${bars([[c.home, e.first_goal.H], [c.away, e.first_goal.A], ["Gol olmaz", e.first_goal.none]])}` : ""}
-      ${e.timing ? `<h4>İlk gol bu dakikaya kadar gelir</h4>${bars(e.timing.buckets.map((b, k) => [b.split("-")[1].replace("+", "") + ". dk", e.timing.first_goal_by[k]]))}` : ""}
-      </div><div>${e.timing ? `<h4>Dakika diliminde en az bir gol</h4>${bars(e.timing.buckets.map((b, k) => [b + ". dk", e.timing.goal_in[k]]))}` : ""}</div></div>
-      <p class="note">Dilim payları, gol dakikası kayıtlı geçmiş maçlardan ölçülür; uzatma dakikaları yarının son dilimine sayılır. Gol zamanı olasılıkları ayrıca sınanmadı.</p>`);
-  }
-  let ev2 = "";
-  const pg = c.ev && c.ev.periods && c.ev.periods.test && c.ev.periods.test.penalty_goal;
-  const pgb = !pg ? `<span class="badge">ayrıca sınanmadı</span>` : (pg.model_logloss < pg.constant_logloss ? `<span class="badge ok">sınavda sabit orandan iyi</span>`
-    : `<span class="badge bad" title="Log loss: model ${pg.model_logloss}, sabit oran ${pg.constant_logloss}">sınavda sabit orandan iyi değil</span>`);
-  if (e.penalty_goal != null) ev2 += rowsTbl([[`Maçta en az bir penaltı golü ${pgb}`, pct(e.penalty_goal)]]) + `<p class="note">Gol beklentisi × geçmiş maçlarda goller içindeki penaltı payı. Kaçan penaltılar dahil değildir.</p>`;
-  if (c.scorers) ev2 += c.scorers;
-  else ev2 += `<p class="note"><b>Oyuncu bazlı beklenti:</b> kulüp maçları için güncel sezonda oyuncu bazlı eksiksiz veri bulunmadığından hesaplanmıyor.</p>`;
-  ev2 += `<table class="m na"><tbody>
-    <tr><td>Toplam ve takım bazlı korner, ilk/ikinci yarı korner</td><td>hesaplanmıyor</td></tr>
-    <tr><td>Sarı kart, kırmızı kart</td><td>hesaplanmıyor</td></tr>
-    <tr><td>Şut, isabetli şut, faul, ofsayt</td><td>hesaplanmıyor</td></tr></tbody></table>
-    <p class="note">Bu olaylar için ücretsiz, otomatik kullanıma izin veren ve güncel bir veri kaynağı bulunamadı (ayrıntı: Kapsam sekmesi). Veri olmadan tahmin uydurulmaz.</p>`;
-  s += sec("Penaltı, oyuncular, korner, kart, şut", ev2);
+      <tr><td>İkinci yarı sonucu</td><td>${pct(m.h2_1x2.H)}</td><td>${pct(m.h2_1x2.D)}</td><td>${pct(m.h2_1x2.A)}</td></tr></tbody></table>
+    </div><div><table class="m"><thead><tr><th>Yarıda gol üst</th><th>0,5</th><th>1,5</th></tr></thead><tbody>
+      <tr><td>İlk yarı</td>${["0.5", "1.5"].map(l => `<td>${pct(m.ht_ou[l])}</td>`).join("")}</tr>
+      <tr><td>İkinci yarı</td>${["0.5", "1.5"].map(l => `<td>${pct(m.h2_ou[l])}</td>`).join("")}</tr></tbody></table></div></div>`);
+  s += sec("Gol alt/üst ve karşılıklı gol", `<div class="two"><div>
+    <table class="m"><thead><tr><th>Toplam gol</th><th>Üst</th><th>Alt</th></tr></thead><tbody>${Object.entries(m.ou).map(([l, v]) => `<tr><td>${l.replace(".", ",")} ${l === "2.5" ? badge(c.ev, "ou") : ""}</td><td>${pct(v.over)}</td><td>${pct(v.under)}</td></tr>`).join("")}</tbody></table>
+    </div><div><table class="m"><tbody><tr><td>Karşılıklı gol var ${badge(c.ev, "btts")}</td><td>${pct(m.btts.yes)}</td></tr><tr><td>Karşılıklı gol yok</td><td>${pct(m.btts.no)}</td></tr></tbody></table>
+    </div></div><p class="note">Beklenen gol: ${H} ${num(xgH, 2)}, ${A} ${num(xgA, 2)}.</p>`);
+  s += sec(`Olası skorlar ${badge(c.ev, "score")}`, `<div class="two"><div>${sg}</div><div>
+    ${rowsTbl(m.scores.slice(0, 8).map(t => [`${H} ${t.h}-${t.a} ${A}`, pct(t.p)]))}</div></div>
+    <p class="note">Tek bir skorun olasılığı düşüktür; ızgara olası sonuçların dağılımını gösterir.</p>`);
+  s += sec("Korner, kart, penaltı, duran top", eventsHtml(m.events, H, A, e.penalty_goal));
   el.innerHTML = `<article class="card">
     <div class="match-h"><div class="tm">${H}</div><div class="vs">ev · dep</div><div class="tm r">${A}</div></div>
     <div class="meta">${c.meta}</div>
@@ -439,6 +426,15 @@ function cardTable(sc, title) {
      <td>${num(r.logloss, 3)}${r.base_logloss != null ? ` (${num(r.base_logloss, 3)})${r.beats_base === false ? ` <span class="badge warn">frekanstan iyi değil</span>` : ""}` : ""}</td><td>${pct(r.ece)}</td></tr>`).join("")}</tbody></table></div>
    ${bandsHtml(sc.categories["1x2"])}`;
 }
+function evTable(sm, title) {
+  if (!sm || !sm.categories || !Object.keys(sm.categories).length) return "";
+  const rows = Object.values(sm.categories);
+  return `<h3>${title}</h3>
+   <p class="note">Her maç yalnızca o ayın başından önceki maçlarla kurulan modelle tahmin edildi. Sızıntı kontrolü: ${sm.leakage_check && sm.leakage_check.max_train_date_lt_match_date !== false ? "geçti" : "BAŞARISIZ"}. Sınavı geçmeyen türlerde maç ekranında yarışma ortalaması gösterilir. Veri: 11footy (CC BY-NC 4.0)${sm.source && sm.source.last_match ? `, ${fdate(sm.source.last_match)} tarihine kadar` : ""}.</p>
+   <div class="scroll"><table class="m stack"><thead><tr><th>Tahmin türü</th><th>Maç</th><th>Doğru</th><th>Yanlış</th><th>Başarı</th><th>Log loss (frekans)</th><th>ECE</th><th>Sonuç</th></tr></thead><tbody>
+   ${rows.map(r => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${r.correct}</td><td>${r.wrong}</td><td>${pct(r.accuracy)}</td><td>${num(r.logloss, 3)} (${num(r.base_logloss, 3)})</td><td>${pct(r.ece)}</td>
+     <td>${r.pass === undefined ? "" : r.pass ? `<span class="badge ok">model</span>` : `<span class="badge">ortalama</span>`}</td></tr>`).join("")}</tbody></table></div>`;
+}
 function bandsHtml(r) {
   if (!r || !r.bands) return "";
   return `<p class="note">Maç sonucunda güven bandına göre: ${r.bands.map(b => `${esc(b.band)} → ${b.n} maç, beklenen ${pct(b.pred)}, gerçekleşen ${pct(b.obs)}`).join(" · ")}</p>`;
@@ -464,6 +460,7 @@ function renderEvalOverview() {
    Başarı yüzdesi tek başına yanıltıcı olabilir: olasılığın güvenilirliği için log loss (frekansla kıyas) ve ECE sütunlarına bakın.</p>
    <div class="scroll"><table class="m stack"><thead><tr><th>Tahmin türü</th><th>Maç</th><th>Doğru</th><th>Yanlış</th><th>Başarı</th><th>Log loss (frekans)</th><th>ECE</th></tr></thead><tbody>
    ${cats.map(([k, r]) => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${r.correct}</td><td>${r.wrong}</td><td>${pct(r.accuracy)}</td><td>${num(r.logloss, 3)}${r.base_logloss != null ? ` (${num(r.base_logloss, 3)})` : ""}</td><td>${pct(r.ece)}</td></tr>`).join("")}</tbody></table></div>
+   ${S.idx.events_scorecard ? evTable({ categories: S.idx.events_scorecard.all, leakage_check: { max_train_date_lt_match_date: S.idx.events_scorecard.leakage_ok } }, "Korner, kart, penaltı, duran top (5 büyük lig ve UEFA kupaları, son sınav)") : ""}
    <h3>Yarışmalara göre</h3>
    <label class="note">Tahmin türü <select id="ov-cat">${cats.map(([k, r]) => `<option value="${k}" ${k === OV_CAT ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select></label>
    <div class="scroll"><table class="m stack"><thead><tr><th>Yarışma</th><th>Maç</th><th>Doğru</th><th>Yanlış</th><th>Başarı</th><th>Log loss (frekans)</th><th>ECE</th></tr></thead><tbody>
@@ -489,6 +486,7 @@ function renderEvalSimple(it, ev, C) {
    <h3>Kalibrasyon eğrisi (son sınav)</h3><div class="fig" style="max-width:560px"><svg id="cal" role="img" aria-label="Tahmin edilen ve gerçekleşen oranlar"></svg></div>
    ${C && C.leagues_rating ? `<h3>Liglerin göreli gücü (ligler arası maçlardan)</h3><div class="scroll"><table class="m"><tbody>${Object.entries(C.leagues_rating).map(([k, v]) => { const x = S.idx.competitions.find(c => c.id === k) || {}; return `<tr><td>${esc(x.country || "")} · ${esc(x.name || k)}</td><td>${v > 0 ? "+" : ""}${num(v, 0)}</td></tr>`; }).join("")}</tbody></table></div><p class="note">Ligler yalnızca Avrupa kupaları ve kupa maçlarıyla birbirine bağlanır; az maçla bağlanan liglerin puanı daha belirsizdir.</p>` : ""}
    ${cardTable(t.scorecard, `Tahmin türlerine göre başarı (son sınav, ${t.scorecard ? t.scorecard.n : 0} maç)`)}
+   ${C && C.events_eval ? Object.entries(C.events_eval).map(([k, v]) => evTable(v, `${esc(CUPNAME[k] || k)}: korner, kart, penaltı, duran top`)).join("") : ""}
    ${C ? prospHtml(C.prospective) : ""}`;
   if (t.calibration && t.calibration.H) drawCal(t.calibration);
 }
@@ -514,6 +512,7 @@ function renderEvalLeague(L, ev) {
    <p class="note">Tarihi yaklaşık maç oranı: ${pct(t.date_approx_share)}. Sızıntı kontrolü: ${t.leakage_check.max_train_date_lt_block_start ? "geçti" : "BAŞARISIZ"} (${t.leakage_check.n} tahmin).</p>
    ${ev.sensitivity ? `<p class="note">${esc(ev.availability_rule || "")} Duyarlılık: ${esc(ev.sensitivity.rule)} varsayımıyla 1X2 log loss ${num(ev.sensitivity.model["1x2_logloss"], 4)} (ana sınav ${num(t.model["1x2_logloss"], 4)}).</p>` : ""}
    ${cardTable(t.scorecard, "Tahmin türlerine göre başarı (son sınav)")}
+   ${evTable(L.events_eval, "Korner, kart, penaltı, duran top (son sınav)")}
    <h3>Kalibrasyon dönemi (${esc(c.range.join(" → "))})</h3>${tbl(c)}
    <h3>Kalibrasyon eğrisi (son sınav)</h3>
    <div class="legend"><span><i style="background:var(--h)"></i>Ev kazanır</span><span><i style="background:var(--d)"></i>Beraberlik</span><span><i style="background:var(--a)"></i>Dep. kazanır</span><span>Köşegen = mükemmel kalibrasyon</span></div>
@@ -591,8 +590,6 @@ const WHY = {
 function renderCoverage() {
   const cs = S.idx.competitions;
   const on = cs.filter(c => c.status === "ok"), off = cs.filter(c => c.status !== "ok");
-  const REG = ["tr1", "nl1", "pt1", "fr1", "fr2", "gr1", "sco1", "cz1", "ch1"];
-  const scan = (S.idx.coverage_scan || []).filter(r => !REG.includes(r.code));
   const audit = cs.map(c => {
     const notes = [];
     if (c.status === "outage") notes.push(c.cached ? `Kaynak kesintisi; son sağlıklı veri (${fdt(c.last_ok_at)}) korunuyor` : "Kaynak kesintisi: " + (c.reason || ""));
@@ -608,23 +605,19 @@ function renderCoverage() {
    ${audit.length ? `<div class="scroll"><table class="m stack"><thead><tr><th>Yarışma</th><th>Bulgu</th></tr></thead><tbody>
     ${audit.map(([c, n]) => `<tr><td>${esc(c.country)} · ${esc(c.name)}</td><td>${n.map(esc).join("<br>")}</td></tr>`).join("")}</tbody></table></div>` : `<p>Bu derlemede sorun bulunmadı.</p>`}
    <h2>Kapsam</h2>
-   <p>Hedef, dünyadaki tüm 1. ve 2. liglerle kupalar ve millî maçlardır. Bir yarışma ancak <b>ücretsiz ve otomatik kullanıma izin veren</b> bir kaynakta güncel fikstür ve sonuç varsa, ve model o yarışmada <b>kronolojik sınavı geçerse</b> yayımlanır. Aşağıda kapsananlar ve kapsanamayanlar gerekçesiyle listelenir.</p>
+   <p>Kapsam: dünyanın en önemli 15 ligi (her ülkeden yalnızca en üst lig), bu ülkelerin kupaları, Avrupa ve diğer kıta kulüp turnuvaları, Dünya Kupası, Uluslar Ligi ve bütün millî maçlar. Bir yarışma ancak <b>ücretsiz ve otomatik kullanıma izin veren</b> bir kaynakta güncel fikstür ve sonuç varsa, ve model o yarışmada <b>kronolojik sınavı geçerse</b> yayımlanır. Aşağıda kapsananlar ve kapsanamayanlar gerekçesiyle listelenir.</p>
    <h3>Yayında (${on.length})</h3>
    <div class="scroll"><table class="m stack"><thead><tr><th>Yarışma</th><th>Tür</th><th>21 günde analizli maç</th><th>Son sonuç</th><th>Sınav (1X2 log loss / frekans)</th></tr></thead><tbody>
-    ${on.map(c => `<tr><td>${esc(c.country)} · ${esc(c.name)}</td><td>${KIND[c.kind]}${c.tier ? ` (${c.tier}. lig)` : ""}</td><td>${c.fixtures}${c.fixtures_insufficient ? ` (+${c.fixtures_insufficient} veri yetersiz)` : ""}</td><td>${c.last_result_date ? fdate(c.last_result_date) : "—"}</td><td>${c.test_logloss != null ? `${num(c.test_logloss, 3)} / ${num(c.clim_logloss, 3)}` : "ortak kupa modeli"}</td></tr>`).join("")}</tbody></table></div>
+    ${on.map(c => `<tr><td>${esc(c.country)} · ${esc(c.name)}</td><td>${KIND[c.kind]}</td><td>${c.fixtures}${c.fixtures_insufficient ? ` (+${c.fixtures_insufficient} veri yetersiz)` : ""}</td><td>${c.last_result_date ? fdate(c.last_result_date) : "—"}</td><td>${c.test_logloss != null ? `${num(c.test_logloss, 3)} / ${num(c.clim_logloss, 3)}` : "ortak kupa modeli"}</td></tr>`).join("")}</tbody></table></div>
    <h3>Kayıtlı ama yayında değil (${off.length})</h3>
    <div class="scroll"><table class="m stack"><thead><tr><th>Yarışma</th><th>Gerekçe</th></tr></thead><tbody>
     ${off.map(c => `<tr><td>${esc(c.country)} · ${esc(c.name)}</td><td>${esc((WHY[c.status] || (() => c.status))(c))}</td></tr>`).join("")}</tbody></table></div>
-   <h3>Kaynakta bulunan diğer ligler (kapsam dışı)</h3>
-   <p class="note">OpenFootball depolarında dosyası olan ama kayıtlı ligler dışında kalan ya da güncel sezon fikstürü/sonucu olmayan ligler. Takvim yılı sezonlu liglerin çoğu (İskandinavya, Güney Amerika, Asya, Afrika) için kaynak güncellemesi aylar geride kaldığından tahmin üretilmez. Burada hiç görünmeyen ülkelerin ligleri için izinli ücretsiz kaynak bulunamadı.</p>
-   <div class="scroll"><table class="m stack"><thead><tr><th>Ülke</th><th>Kod</th><th>Son sezon dosyası</th><th>Son sonuç</th><th>Sıradaki fikstür</th></tr></thead><tbody>
-    ${scan.map(r => `<tr><td>${esc(r.country)}</td><td>${esc(r.code)}</td><td>${esc(r.season)}</td><td>${r.last_result ? fdate(r.last_result) : "—"}</td><td>${r.next_fixture ? fdate(r.next_fixture) : "yok"}</td></tr>`).join("")}</tbody></table></div>
    <h3>Hesaplanmayan olaylar</h3>
    <ul>
-    <li><b>Korner (toplam, takım, ilk/ikinci yarı), sarı/kırmızı kart, şut, isabetli şut, faul, ofsayt:</b> bu istatistikleri içeren ücretsiz kaynaklardan football-data.co.uk otomatik (bot) kullanımı dışlıyor; StatsBomb açık verisi yeniden dağıtımı yasaklıyor, kayıt istiyor ve güncel sezonları içermiyor. İzinli güncel kaynak olmadığı için tahmin üretilmez.</li>
+    <li><b>Korner, kart, penaltı, duran top:</b> yalnızca İngiltere, İspanya, İtalya, Almanya, Fransa ligleri ve Şampiyonlar/Avrupa/Konferans Ligi için hesaplanır (11footy). Diğer liglerde maç başına takım istatistiği içeren izinli ücretsiz kaynak yok. 11footy sürümleri birkaç haftada bir yayımlanır; son sürümden sonraki maçlar modele bir sonraki sürümle girer.</li>
     <li><b>Kulüp oyuncularının performansı:</b> güncel sezon için eksiksiz golcü/dakika verisi yok. Millî takımlar için golcü payları (CC0 veri) gösterilir.</li>
     <li><b>Penaltı:</b> yalnızca "penaltıdan gol" olasılığı hesaplanır; kaçan penaltılar ve penaltı kararı verisi yok.</li>
-    <li><b>Kadro, sakatlık, hava durumu, oran:</b> izinli tarihçeli veri yok; modele girmez.</li>
+    <li><b>Kadro, sakatlık, ceza, haber, gerçek bahis oranı:</b> maç öncesi güncel ve otomatik kullanıma izin veren ücretsiz kaynak yok; modele girmez. Kupon oluşturucuda kendi gördüğünüz oranı elle girebilirsiniz.</li>
     <li><b>Gerçek canlı akış:</b> izinli ücretsiz kaynak yok; canlı hesap manuel giriş ve tarihsel yeniden oynatma ile çalışır.</li>
     <li><b>Kupalarda veri yetersiz maçlar:</b> takımlardan birinin son 365 günde kapsadığımız liglerde/kupalarda en az 10 maçı yoksa maç listelenir ama analiz yapılmaz.</li>
    </ul>
@@ -634,9 +627,10 @@ function renderCoverage() {
     <li><b>Wikipedia (İngilizce)</b> sezon sayfalarındaki sonuç matrisleri ve maç kutuları — metin CC BY-SA 4.0, maç skorları olgusal veri. Güncel sezon sonuçlarını tamamlamak ve kupa fikstürleri için kullanılır; çakışan maçlar iki kaynakta karşılaştırılır.</li>
     <li><b>martj42/international_results</b> — CC0: 1872'den bugüne millî maç sonuçları, golcüler, gol dakikaları, penaltılar.</li>
     <li><b>martj42/womens-international-results</b> — Unlicense (kamu malı): kadın millî maç sonuçları ve golcüler.</li>
+    <li><b>11footy</b> (github.com/fm-devlab/11footy-dataset) — CC BY-NC 4.0, ticari olmayan kullanım: maç başına korner, sarı/kırmızı kart, penaltı, duran top şutları ve xG. Ham veri yayımlanmaz; yalnızca türetilmiş olasılıklar.</li>
     <li><b>OpenLigaDB</b> (openligadb.de) — ODbL 1.0: Bundesliga ve 2. Bundesliga güncel sezon kesin başlama saatleri ve sonuç çapraz kontrolü. Bu saatler (fikstür verisindeki başlama saati alanı) ODbL 1.0 lisansı altındadır; kaynak: OpenLigaDB.</li>
    </ul>
-   <p class="note"><b>Kullanılmayanlar:</b> football-data.co.uk (koşulları otomatik/bot kullanımını dışlıyor), StatsBomb açık verisi (yeniden dağıtım yasağı, kayıt şartı, güncel değil), API-Football ve benzeri anahtarlı servisler (hesap ve çoğu zaman ödeme gerektirir), canlı skor siteleri (izinli değil). Kullanıcı istekleri hiçbir kaynağa gitmez; site yalnızca günlük derleme çıktısını okur.</p>
+   <p class="note"><b>Kullanılmayanlar:</b> football-data.co.uk (koşulları otomatik/bot kullanımını dışlıyor), Football Charts oran arşivi (ücretli), StatsBomb açık verisi (güncel sezon yok, lisans metni doğrulanamadı), API-Football ve benzeri anahtarlı servisler (hesap ve çoğu zaman ödeme gerektirir), canlı skor siteleri (izinli değil). Kullanıcı istekleri hiçbir kaynağa gitmez; site yalnızca günlük derleme çıktısını okur.</p>
    <p class="note">Olasılıklar istatistiksel tahmindir. Bu araç bahis tavsiyesi vermez ve para işlemi yapmaz.</p>`;
 }
 
