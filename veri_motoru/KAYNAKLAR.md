@@ -1,0 +1,24 @@
+# Kaynak ve bağlantı doğrulaması
+
+9 Aralık 2026 tarihinde Windows ve Python 3.11 ile gerçek uç noktalardan çekim yapıldı. Bu sonuçlar GitHub Actions ağında ölçülmedi.
+
+| Kaynak | Yöntem ve izin | Ölçülen kapsam ve sınır |
+|---|---|---|
+| [OpenFootball JSON](https://github.com/openfootball/football.json), [Avrupa](https://github.com/openfootball/europe), [Şampiyonlar Ligi](https://github.com/openfootball/champions-league) | GitHub Raw, CC0/public-domain beyanı, koşullu HTTP | 19 dosya. İngiltere 1–2, Almanya 1, İspanya, Fransa, İtalya, Hollanda, Portekiz ve Brezilya üst ligleri. Süper Lig yedi sezon, TFF 1. Lig 2019/20, Türkiye Kupası 2024/25, Şampiyonlar Ligi 2025/26. Türkiye güncel dosyasında 306 fikstür, 36 sonuç, 27 maçta devre skoru ve gol zamanları. Bazı diğer güncel lig dosyalarında da sonuçlar gecikmiş. |
+| [OpenLigaDB API ve lisans](https://api.openligadb.de/index.html), [Kullanım şartları](https://www.openligadb.de/en/terms-of-use) | Belgelenmiş anahtarsız HTTP JSON, ODbL 1.0. Lig başına en az 65 saniye işlem aralığı, normal toplamada 12 saatlik önbellek. | Bundesliga ve 2. Bundesliga 2026/27, DFB-Pokal 2025/26. 675 fikstür/maç, 675 kaynak UTC zamanı, 297 sonuç, 296 devre skoru. 278 maçta dolu gol listesi var. Tamlık göstergesi kayıtla birlikte gelir. Canlı karşılaşma sırasında gecikme ve kapsam ölçülmedi. |
+| [Erkek millî sonuçları ve gol verisi](https://github.com/martj42/international_results), [Kadın millî sonuçları](https://github.com/martj42/womens-international-results) | GitHub Raw CSV, CC0 | Erkek 50.091 ve kadın 11.910 maç kaydı. Erkek gol dosyasında 15.540 eşleşme grubu ve 47.835 gol gözlemi. Dünya Kupası, kıtasal turnuvalar, elemeler ve hazırlık karşılaşmaları içerir. Kesin başlama saati ve 90 dakika/devre ayrımı yok. |
+| [Hudl StatsBomb Open Data](https://github.com/hudl/open-data), [Lisans](https://github.com/hudl/open-data/blob/master/LICENSE.pdf) | GitHub Raw JSON, ayrı yerel araştırma arşivi. Paylaşılan araştırmada StatsBomb kaynağı ve logo şartı kontrol edilmeli. | EURO 2024’te 51 maç, Türkiye’nin beş maçında 17.708 olay ve 247 kadro satırı. İlk 11 ve diziliş, oyuncu aksiyonları, şut xG’si, korner, kart, faul ve ofsayt olayları alınabildi. Ham olay verisinde konum ve zaman var. Güncel Türkiye liglerine canlı erişim sağlamıyor. |
+| [TFF kullanım şartları](https://www.tff.org/Default.aspx?pageID=179) | Şartlar sayfası HTTP 200, robots dosyası 404. Kaynak gösterilerek ticari olmayan yayım koşulu ve içerik hakları ayrı. Otomatik toplama ve arşivleme yetkisi doğrulanamadığı için kapalı. | Resmî program ve sonuç için manuel kıyas kaynağı. |
+| [Mackolik platform şartları](https://www.mackolik.com/static-kullanim-kosullari.html) | Şartlar sayfası HTTP 200. İçerik veritabanına görüntüleme dışındaki erişim için izin doğrulanmadı. | Otomatik toplayıcı kapalı. |
+| [SofaScore şartları](https://www.sofascore.com/terms-and-conditions) | Yerel robots isteği HTTP 403. İzinli anahtarsız üretim akışı doğrulanmadı. | Otomatik toplayıcı kapalı. |
+| [Flashscore şartları](https://www.flashscore.com/terms-of-use/), [robots](https://www.flashscore.com/robots.txt) | Robots HTTP 200, canlı ve diğer veri yollarına ilişkin kısıtlar var. Şartlar otomatik istek yükünü kısıtlıyor. | Otomatik toplayıcı kapalı. |
+| [Football-Data.co.uk](https://football-data.co.uk/data.php), [adil kullanım koşulu](https://football-data.co.uk/contact.php) | İzin, bireysel kişisel/akademik kullanımda en fazla haftada iki hafif indirmeyle sınırlı. Ticari kullanım ve AI veri eğitimi farklı koşullara tabi. | GitHub Pages/veri ürünü olarak planlanan otomatik akışa veri eklenmedi. |
+
+## Fiilî kontrol
+
+- Genel arşivde **68.994 kaynak bazlı maç kaydı**, **65.574 bildirilen nihai skor**, **3.293 ilk yarı skoru**. Bundesliga iki sağlayıcıda yer aldığı için bunlar tekilleştirilmiş dünya toplamı değildir.
+- Bir Süper Lig, bir Türkiye Kupası ve bir millî maç kaydı skor çelişkisi yüzünden **karantinada**. Sağlam satırlar arşivlendi. Bundesliga çapraz kontrolünde **36 skor eşleşmesi, 236 fikstür eşleşmesi, 34 tarih uyuşmazlığı**. Tarih uyuşmazlıkları uzlaştırılmış dosyaya dahil edilmedi.
+- Ana proje biçiminde **1.883 Süper Lig sonucu** ve bunların **1.734’ünde devre skoru** dışa aktarıldı. Süper Lig 2026/27 için tarih ve saat kaynağı henüz güncel sonuçların tamamını kapsamıyor.
+- Bir gerçek koşullu OpenFootball isteği **HTTP 304**, indirilen gövde **0 bayt**. Birim testleri erişim engeli, 429, yönlendirme, içerik hatası, şema, çelişki, geçmiş sürüm ve son sağlam veri korumasını sınadı.
+
+Güncel haber, sakatlık ve ceza, geçmiş/güncel oranlar, açılış/kapanış oranı, dünya çapında canlı veri ve her ülkenin 1–2. ligleri için izinli ve doğrulanmış kaynak bulunmadığından bu kapsam açık değildir. Tarihsel olay arşivi ile canlı veri kalitesi ayrı değerlendirilir.

@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — İtalya Serie A
 
-Üretim: 2026-12-09T20:21:34Z · Model: `xi=0.003,ridge=2.0,new=0,dc=0,alpha=0.25`
+Üretim: 2026-12-09T21:06:03Z · Model: `xi=0.003,ridge=2.0,new=0,dc=0,alpha=0.25`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 
@@ -21,25 +21,25 @@ Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 380}
 
 | Model | 1X2 LL | 1X2 Brier | RPS | İsabet | 2,5 Ü/A LL | KG LL | Skor LL | İY 1X2 LL | İY/MS LL |
 |---|---|---|---|---|---|---|---|---|---|
-| Seçilen model | 0.9768 | 0.5797 | 0.1995 | 0.5327 | 0.699 | 0.6894 | 2.8323 | 1.0347 | 1.8437 |
-| Yalnız Poisson güçleri | 0.9771 | 0.5799 | 0.1995 | 0.5423 | 0.7031 | 0.6907 | 2.835 | 1.0341 | 1.8441 |
-| Elo (sıralı lojit) | 0.9764 | 0.5786 | 0.1994 | 0.5212 | 0.6933 | 0.6959 | 3.0334 | — | — |
+| Seçilen model | 0.978 | 0.5806 | 0.2 | 0.5346 | 0.7 | 0.6895 | 2.8366 | 1.0347 | 1.8437 |
+| Yalnız Poisson güçleri | 0.9779 | 0.5806 | 0.1999 | 0.5423 | 0.7041 | 0.6904 | 2.8394 | 1.0341 | 1.8441 |
+| Elo (sıralı lojit) | 0.9794 | 0.5803 | 0.2003 | 0.5231 | 0.6933 | 0.6959 | 3.0334 | — | — |
 | Lig frekansı | 1.0819 | 0.6554 | 0.2352 | 0.4154 | 0.6933 | 0.6959 | 3.0334 | 1.0749 | 1.9524 |
 
-Kalibrasyon (ECE): H 0.029, D 0.0287, A 0.0285, OU2.5 0.0436, BTTS 0.0198
+Kalibrasyon (ECE): H 0.0338, D 0.0294, A 0.0289, OU2.5 0.0415, BTTS 0.0194
 Tarihi yaklaşık (Wikipedia'dan tamamlanan) maç oranı: 0.173
 Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 520}
 
 ## Kalibrasyon düzeltmesi
 
-1X2 sıcaklık ölçekleme T=1.18: kalibrasyon dönemi 0.9753 → 0.9728; son sınavda 0.9768 → 0.9736. Uygulanmadı: Kazanç küçük ve sıcaklık ölçekleme ortak skor dağılımından türetilen pazarlar arasındaki tutarlılığı bozar.
+1X2 sıcaklık ölçekleme T=1.18: kalibrasyon dönemi 0.9753 → 0.9728; son sınavda 0.978 → 0.9747. Uygulanmadı: Kazanç küçük ve sıcaklık ölçekleme ortak skor dağılımından türetilen pazarlar arasındaki tutarlılığı bozar.
 
 ## Canlı (tarihsel yeniden oynatma) sınavı
 
 Dakika t'deki skorla maç sonucu (1X2) log loss. 'prematch' = maç önü tahmini değiştirmeden; 'naive' = skor durumuna koşullu lig frekansı.
 
 **calib**: t=0: model 0.975 / maç önü 0.975 / naif 1.09 (n=380); t=45: model 0.8494 / maç önü 0.975 / naif 0.9381 (n=380)
-**test**: t=0: model 0.988 / maç önü 0.988 / naif 1.0884 (n=430); t=15: model 0.9253 / maç önü 0.9713 / naif 1.0063 (n=344); t=30: model 0.8764 / maç önü 0.9713 / naif 0.9243 (n=344); t=45: model 0.7949 / maç önü 0.988 / naif 0.8781 (n=430); t=60: model 0.6921 / maç önü 0.9713 / naif 0.7647 (n=344); t=75: model 0.5477 / maç önü 0.9713 / naif 0.6595 (n=344)
+**test**: t=0: model 0.988 / maç önü 0.988 / naif 1.0884 (n=430); t=15: model 0.9469 / maç önü 0.9975 / naif 1.0284 (n=380); t=30: model 0.8923 / maç önü 0.9975 / naif 0.9542 (n=380); t=45: model 0.7949 / maç önü 0.988 / naif 0.8781 (n=430); t=60: model 0.6907 / maç önü 0.9975 / naif 0.7778 (n=380); t=75: model 0.5254 / maç önü 0.9975 / naif 0.6825 (n=380)
 
 **Güncel sezon (gol dakikalı maçlar)**: t=0: model 0.9164 / maç önü 0.9164 (n=50); t=45: model 0.8185 / maç önü 0.9164 (n=50)
 

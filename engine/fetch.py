@@ -87,6 +87,15 @@ def repo_updated_at(d: Path) -> str | None:
         return None
 
 
+def repo_commit(d: Path) -> str | None:
+    """Kaynak sürümünü sabitlemek için deponun commit SHA'sı."""
+    try:
+        return subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True,
+                              text=True, check=True).stdout.strip() or None
+    except Exception:
+        return None
+
+
 def wikipedia_wikitext(page: str, league: str, season: str, offline: bool = False) -> Path:
     dest = RAW_DIR / "wikipedia" / f"{league}_{season}.wikitext"
     # aynı derlemede ikinci kez indirme; biten sezonların sayfaları neredeyse değişmez → 7 gün yeniden kullan

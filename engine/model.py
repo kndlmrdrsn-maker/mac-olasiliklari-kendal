@@ -35,6 +35,12 @@ class Hyper:
     def key(self) -> str:
         return f"xi={self.xi},ridge={self.ridge},new={int(self.newcomer)},dc={int(self.dc)},alpha={self.alpha}"
 
+    @classmethod
+    def from_key(cls, k: str, window_days: int = 1500) -> "Hyper":
+        d = dict(x.split("=") for x in k.split(","))
+        return cls(xi=float(d["xi"]), ridge=float(d["ridge"]), newcomer=d["new"] == "1", dc=d["dc"] == "1",
+                   alpha=float(d["alpha"]), window_days=window_days)
+
 
 @dataclass
 class Fitted:
@@ -67,6 +73,18 @@ class Fitted:
             lh = np.exp((1 - alpha) * np.log(lph) + alpha * leh)
             la = np.exp((1 - alpha) * np.log(lpa) + alpha * lea)
             cache[alpha] = fit_half_params(ms, lh, la, w)
+        return cache[alpha]
+
+    def rho_for(self, alpha: float) -> float:
+        """Dixon–Coles ρ, tahminde kullanılan harmanlanmış λ'larla tahmin edilir."""
+        cache = self.__dict__.setdefault("_rho_cache", {})
+        if alpha not in cache:
+            ms, lph, lpa, leh, lea, w = self._half_inputs
+            lh = np.exp((1 - alpha) * np.log(lph) + alpha * leh)
+            la = np.exp((1 - alpha) * np.log(lpa) + alpha * lea)
+            yh = np.array([m["hg"] for m in ms], float)
+            ya = np.array([m["ag"] for m in ms], float)
+            cache[alpha] = _fit_rho(lh, la, yh, ya, w)
         return cache[alpha]
 
     def elo_diff(self, home: str, away: str) -> float:
@@ -111,14 +129,52 @@ def newcomer_flags(matches: list[dict]) -> dict[tuple[str, str], bool]:
     return out
 
 
+# Kullanılabilirlik kuralı. "strict": tarihi yaklaşık (Wikipedia'dan tamamlanmış) sonuçlar ancak
+# sistemin sonucu ilk gördüğü günden / sezon sonundan sonra bilinir (m["avail"]). "date": eski varsayım,
+# yalnızca duyarlılık sınavı için.
+AVAIL_MODE = {"mode": "strict"}
+
+
+def known_before(m: dict, cutoff: date) -> bool:
+    """Sonuç, cutoff gününden önce (tahmin anında) biliniyor muydu?"""
+    if m["hg"] is None or m["date"] >= cutoff.isoformat():
+        return False
+    if AVAIL_MODE["mode"] == "strict" and m.get("avail") and m["avail"] > cutoff.isoformat():
+        return False
+    return True
+
+
+def stoppage_estimate(ms: list[dict], cutoff: date | None = None) -> tuple[float, float]:
+    """Yarıların ortalama uzatma süresi (dakika), gol dakikası bilinen geçmiş maçlardan moment tahmini:
+    uzatma golleri / (normal sürede dakika başına gol). Veri azsa (0, 0)."""
+    n1 = s1 = n2 = s2 = 0
+    for m in ms:
+        if m.get("goals") is None or m["hg"] is None or (cutoff and not known_before(m, cutoff)):
+            continue
+        for g in m["goals"]:
+            if g["min"] <= 45:
+                if g["min"] == 45 and g.get("extra"):
+                    s1 += 1
+                else:
+                    n1 += 1
+            elif g["min"] <= 90:
+                if g["min"] == 90 and g.get("extra"):
+                    s2 += 1
+                else:
+                    n2 += 1
+    if n1 < 200 or n2 < 200:
+        return (0.0, 0.0)
+    return (round(s1 / (n1 / 45), 2), round(s2 / (n2 / 45), 2))
+
+
 def _train_rows(matches, cutoff: date, hyper: Hyper):
     rows = []
     for m in matches:
         if m["hg"] is None or m.get("awarded"):
             continue
         d = date.fromisoformat(m["date"])
-        if d >= cutoff:
-            continue  # sızıntı koruması: tahmin anından sonraki hiçbir maç eğitime girmez
+        if not known_before(m, cutoff):
+            continue  # sızıntı koruması: tahmin anında bilinmeyen hiçbir sonuç eğitime girmez
         age = (cutoff - d).days
         if age > hyper.window_days:
             continue
@@ -171,23 +227,26 @@ def fit(matches: list[dict], cutoff: date, hyper: Hyper, newflags: dict | None =
 
     p0 = np.zeros(2 + 2 * n + (2 if use_new else 0))
     p0[0] = np.log(max(1e-3, (np.sum(w * yh) + np.sum(w * ya)) / (2 * W)))
-    res = minimize(nll, p0, jac=True, method="L-BFGS-B", options={"maxiter": 500})
+    res = minimize(nll, p0, jac=True, method="L-BFGS-B", options={"maxiter": 1000})
+    gmax = float(np.max(np.abs(res.jac))) if res.jac is not None else np.inf
+    if not np.all(np.isfinite(res.x)) or (not res.success and gmax > 1e-4):
+        raise ValueError(f"Model optimizasyonu yakınsamadı: {res.message} (|∇|max={gmax:.2e})")
     mu, h, att, dfn, pa, pd = unpack(res.x)
     fm = Fitted(hyper=hyper, teams=teams, mu=float(mu), home=float(h), att=np.array(att), dfn=np.array(dfn),
                 new_att=float(pa), new_def=float(pd), trained_until=cutoff.isoformat(), n_train=len(rows))
     lam_h = np.exp(mu + h + att[hi] + nh * pa - dfn[ai] - na * pd)
     lam_a = np.exp(mu + att[ai] + na * pa - dfn[hi] - nh * pd)
-    fm.rho = _fit_rho(lam_h, lam_a, yh, ya, w)  # her zaman tahmin edilir; kullanımı hyper.dc'ye bağlı
     # Elo -> gol beklentisi (yalnızca kesitten önceki maçlar; her maçın farkı kendinden öncekilerle)
     from .baselines import Elo
     elo = Elo()
-    pre = elo.run([m for m in matches if m["hg"] is not None and date.fromisoformat(m["date"]) < cutoff])
+    pre = elo.run([m for m in matches if known_before(m, cutoff)])
     fm.elo = dict(elo.ratings)
     dd = np.array([pre.get(m["id"], 0.0) for m, _ in rows]) / 400
     fm.elo_coef = _fit_elo_goals(dd, yh, ya, w)
     ah, bh, aa, ba = fm.elo_coef
     fm._half_inputs = ([m for m, _ in rows], lam_h, lam_a, ah + bh * dd, aa - ba * dd, w)
     fm.half = fm.half_for(hyper.alpha)
+    fm.rho = fm.rho_for(hyper.alpha)  # her zaman tahmin edilir; kullanımı hyper.dc'ye bağlı
     return fm
 
 
@@ -281,61 +340,51 @@ def half_matrix(lh: float, la: float) -> np.ndarray:
     return np.outer(_pmf(lh), _pmf(la))
 
 
+def tau_table(lh: float, la: float, rho: float) -> dict:
+    """Dixon–Coles düşük skor çarpanları. ρ, bütün çarpanlar pozitif kalacak aralığa kırpılır."""
+    if not rho:
+        return {}
+    lo = -0.99 / max(lh, la, 1e-9)
+    hi = 0.99 * min(1.0, 1.0 / max(lh * la, 1e-9))
+    r = float(min(max(rho, lo), hi))
+    return {(0, 0): 1 - lh * la * r, (0, 1): 1 + lh * r, (1, 0): 1 + la * r, (1, 1): 1 - r}
+
+
+_I = np.arange(MAXG + 1)[:, None]
+_J = np.arange(MAXG + 1)[None, :]
+
+
 def joint(lam_h: float, lam_a: float, half: dict, rho: float = 0.0,
           ht_rem: float = 1.0, h2_rem: float = 1.0, cur=(0, 0), ht_score=None) -> dict:
-    """Kalan maç için ortak dağılım.
+    """Kalan maç için ortak dağılım (yarı yolları üzerinden).
 
-    ht_rem: ilk yarının kalan oranı (0..1), h2_rem: ikinci yarının kalan oranı.
-    cur: mevcut skor. ht_score: devre skoru biliniyorsa (ikinci yarıdaysak) verilir.
-    Dönüş: {"ht": P(devre skoru), "ft": P(maç sonu skoru), "htft": 3x3}
-    Not: ρ (Dixon–Coles) yalnızca maç önünde (ht_rem=1, h2_rem=1) uygulanır.
+    ht_rem / h2_rem: yarıların kalan oranı (0..1). cur: mevcut skor. ht_score: devre skoru (2. yarıdaysak).
+    Dixon–Coles (ρ≠0) her yol için maç sonu skoruna bağlı τ(maç sonu) ile yeniden ağırlıklandırma olarak
+    uygulanır; maç sonu, devre, İY/MS, 2. yarı, yarı karşılaştırması ve yarı olayları AYNI ağırlıklı
+    yol ölçüsünden türetilir. Canlı durumda da aynı τ kullanılır; 0. dakika ve 0-0'da sonuç maç önü
+    dağılımıyla birebir aynıdır. τ maç önü λ'larıyla hesaplanır.
+    Dönüş: ht, ft, htft (3x3), h2 (kalan 2. yarı golleri), half_cmp, halves, dc (canlı sıradaki gol için).
     """
     phi_h, phi_a = half["phi_h"], half["phi_a"]
     kh, ka = half["k_h"], half["k_a"]
+    tau = tau_table(lam_h, lam_a, rho)
     N = 2 * MAXG + 1 + max(cur)
     ft = np.zeros((N + MAXG, N + MAXG))
     ht = np.zeros((MAXG + 1 + cur[0], MAXG + 1 + cur[1]))
     htft = np.zeros((3, 3))
+    h2 = np.zeros((MAXG + 1, MAXG + 1))
+    half_cmp = np.zeros(3)                   # P(1Y gol > 2Y), eşit, 1Y < 2Y
+    hv = np.zeros(5)                         # iki yarıda gol, ev/dep iki yarıda gol, ev/dep iki yarıyı kazanır
     if ht_score is None:
         P1 = half_matrix(lam_h * phi_h * ht_rem, lam_a * phi_a * ht_rem)
         base = (cur[0], cur[1])
     else:
-        P1 = np.zeros((1, 1))
-        P1[0, 0] = 1.0
+        P1 = np.ones((1, 1))
         base = (ht_score[0], ht_score[1])
-    # ikinci yarı matrisleri: durum başına önceden hesapla
-    P2 = {}
-    for s in range(3):
-        P2[s] = half_matrix(lam_h * (1 - phi_h) * kh[s] * h2_rem, lam_a * (1 - phi_a) * ka[s] * h2_rem)
-    g2_off = (cur[0] - ht_score[0], cur[1] - ht_score[1]) if ht_score is not None else (0, 0)
-    h2 = np.zeros((MAXG + 1, MAXG + 1))      # yalnızca (kalan) 2. yarı golleri
-    T2 = {s: np.array([np.trace(np.fliplr(P2[s]), offset=MAXG - t) for t in range(2 * MAXG + 1)]) for s in range(3)}
-    half_cmp = np.zeros(3)                   # P(1Y gol > 2Y), eşit, 1Y < 2Y
-    for a in range(P1.shape[0]):
-        for b in range(P1.shape[1]):
-            p = P1[a, b]
-            if p < 1e-14:
-                continue
-            H, A = base[0] + a, base[1] + b
-            ht[H, A] += p
-            s = _state(H - A)
-            fa, fb = H + g2_off[0], A + g2_off[1]
-            ft[fa:fa + MAXG + 1, fb:fb + MAXG + 1] += p * P2[s]
-            h2 += p * P2[s]
-            g1 = H + A
-            half_cmp += p * np.array([T2[s][:g1].sum(), T2[s][g1] if g1 < len(T2[s]) else 0.0, T2[s][g1 + 1:].sum()])
-    if rho and ht_rem == 1.0 and h2_rem == 1.0 and cur == (0, 0) and ht_score is None:
-        # DC düzeltmesini tam maç düşük skorlarına uygula, İY/MS'yi orantılı yeniden ölçekle
-        lh, la = lam_h, lam_a
-        adj = {(0, 0): 1 - lh * la * rho, (0, 1): 1 + lh * rho, (1, 0): 1 + la * rho, (1, 1): 1 - rho}
-        ft_old = ft.copy()
-        for (x, y), t in adj.items():
-            ft[x, y] *= t
-        ft /= ft.sum()
-        scale = np.divide(ft, ft_old, out=np.ones_like(ft), where=ft_old > 0)
-    else:
-        scale = None
-    # İY/MS: ft'yi devre durumuna göre ayrıştırarak yeniden kur
+    P2 = {s: half_matrix(lam_h * (1 - phi_h) * kh[s] * h2_rem, lam_a * (1 - phi_a) * ka[s] * h2_rem) for s in range(3)}
+    g2 = (cur[0] - ht_score[0], cur[1] - ht_score[1]) if ht_score is not None else (0, 0)
+    G2h, G2a = _I + g2[0], _J + g2[1]        # 2. yarı golleri (önceden atılanlar dahil)
+    base_low = {}
     for a in range(P1.shape[0]):
         for b in range(P1.shape[1]):
             p = P1[a, b]
@@ -343,29 +392,39 @@ def joint(lam_h: float, lam_a: float, half: dict, rho: float = 0.0,
                 continue
             H, A = base[0] + a, base[1] + b
             s = _state(H - A)
-            fa, fb = H + g2_off[0], A + g2_off[1]
+            fa, fb = H + g2[0], A + g2[1]
             blk = p * P2[s]
-            if scale is not None:
-                blk = blk * scale[fa:fa + MAXG + 1, fb:fb + MAXG + 1]
-            xs = np.arange(fa, fa + MAXG + 1)[:, None]
-            ys = np.arange(fb, fb + MAXG + 1)[None, :]
-            d = xs - ys
-            htft[s, 0] += blk[d > 0].sum()
-            htft[s, 1] += blk[d == 0].sum()
-            htft[s, 2] += blk[d < 0].sum()
-    if scale is not None:
-        # DC yalnızca maç sonu tablosunu değiştirir: İY/MS'yi hem İY (satır) hem MS (sütun)
-        # marjinallerine oransal uydurma (IPF) ile tam tutarlı hale getir
-        X, Y = np.arange(ft.shape[0])[:, None], np.arange(ft.shape[1])[None, :]
-        col = np.array([ft[X > Y].sum(), ft[X == Y].sum(), ft[X < Y].sum()])
-        hx, hy = np.arange(ht.shape[0])[:, None], np.arange(ht.shape[1])[None, :]
-        row = np.array([ht[hx > hy].sum(), ht[hx == hy].sum(), ht[hx < hy].sum()])
-        for _ in range(200):
-            htft *= (row / htft.sum(1))[:, None]
-            htft *= (col / htft.sum(0))[None, :]
-            if np.abs(htft.sum(1) - row).max() < 1e-10:
-                break
-    return {"ht": ht, "ft": ft, "htft": htft, "h2": h2, "half_cmp": half_cmp}
+            if tau and fa <= 1 and fb <= 1:
+                blk = blk.copy()
+                for (x, y), t in tau.items():
+                    if x >= fa and y >= fb:
+                        base_low[(x, y)] = base_low.get((x, y), 0.0) + blk[x - fa, y - fb]
+                        blk[x - fa, y - fb] *= t
+            tot = blk.sum()
+            ft[fa:fa + MAXG + 1, fb:fb + MAXG + 1] += blk
+            ht[H, A] += tot
+            h2 += blk
+            D = (fa + _I) - (fb + _J)
+            htft[s] += (blk[D > 0].sum(), blk[D == 0].sum(), blk[D < 0].sum())
+            n2 = G2h + G2a
+            g1 = H + A
+            half_cmp += (blk[n2 < g1].sum(), blk[n2 == g1].sum(), blk[n2 > g1].sum())
+            if g1 > 0:
+                hv[0] += blk[n2 > 0].sum()
+            if H > 0:
+                hv[1] += blk[(G2h > 0) & (G2a >= 0)].sum()
+            if A > 0:
+                hv[2] += blk[(G2a > 0) & (G2h >= 0)].sum()
+            if H > A:
+                hv[3] += blk[G2h > G2a].sum()
+            if A > H:
+                hv[4] += blk[G2a > G2h].sum()
+    Z = ft.sum()
+    out = {"ht": ht / Z, "ft": ft / Z, "htft": htft / Z, "h2": h2 / Z, "half_cmp": half_cmp / Z,
+           "halves": {"goal_both": hv[0] / Z, "home_scores_both": hv[1] / Z, "away_scores_both": hv[2] / Z,
+                      "home_wins_both": hv[3] / Z, "away_wins_both": hv[4] / Z},
+           "dc": {"tau": tau, "base_low": base_low, "Z": float(Z)}}
+    return out
 
 
 def to_dict(fm: Fitted) -> dict:
@@ -374,9 +433,12 @@ def to_dict(fm: Fitted) -> dict:
             "rho": fm.rho, "half": fm.half, "trained_until": fm.trained_until, "n_train": fm.n_train}
 
 
-def next_goal(lam_h: float, lam_a: float, half: dict, ht_rem: float, h2_rem: float, cur=(0, 0), ht_score=None) -> dict:
+def next_goal(lam_h: float, lam_a: float, half: dict, ht_rem: float, h2_rem: float, cur=(0, 0), ht_score=None,
+              dc: dict | None = None) -> dict:
     """Bir sonraki golü kim atar / başka gol olmaz. Parçalı sabit yoğunluk:
-    (1) ilk yarının kalanı, (2) ikinci yarının kalanı (oranlar devre durumuna bağlı)."""
+    (1) ilk yarının kalanı, (2) ikinci yarının kalanı (oranlar devre durumuna bağlı).
+    dc verilirse (joint()['dc']) aynı τ yeniden ağırlıklandırması uygulanır: 'başka gol olmaz'
+    olasılığı ortak dağılımdaki P(maç sonu = mevcut skor) ile birebir aynı olur."""
     if ht_score is None:
         a1, b1 = lam_h * half["phi_h"] * ht_rem, lam_a * half["phi_a"] * ht_rem
         s = _state(cur[0] - cur[1])  # 1. yarıda başka gol olmazsa devre durumu = mevcut durum
@@ -389,13 +451,41 @@ def next_goal(lam_h: float, lam_a: float, half: dict, ht_rem: float, h2_rem: flo
     e1, e2 = np.exp(-t1), np.exp(-t2)
     ph = (a1 / t1 * (1 - e1) if t1 > 0 else 0.0) + e1 * (a2 / t2 * (1 - e2) if t2 > 0 else 0.0)
     pa = (b1 / t1 * (1 - e1) if t1 > 0 else 0.0) + e1 * (b2 / t2 * (1 - e2) if t2 > 0 else 0.0)
-    return {"H": float(ph), "A": float(pa), "none": float(e1 * e2)}
+    pn = e1 * e2
+    if dc and dc.get("tau"):
+        ph, pa, pn = _dc_next(ph, pa, pn, tuple(cur), dc)
+    return {"H": float(ph), "A": float(pa), "none": float(pn)}
 
 
-def live_state(minute: float, cur=(0, 0), ht_score=None) -> dict:
-    """Dakika → kalan yarı oranları. 45+ uzatmalar 45'e, 90+ uzatmalar 90'a sayılır."""
-    t = max(0.0, min(90.0, float(minute)))
+def _dc_next(ph, pa, pn, cur, dc):
+    """τ ağırlıklı yol ölçüsünde sıradaki gol. Düşük skorlu son durumlar için P(sıradaki=X, son=f):
+    son = mevcut → gol yok; son = mevcut+(1,0)/(0,1) → tek gol, kesin; 0-0'dan 1-1 → iki takımın
+    tek gollerinin sırası simetrik (½)."""
+    tau, low, Z = dc["tau"], dc["base_low"], dc["Z"]
+    for f, base_p in low.items():
+        c = (tau[f] - 1) * base_p
+        d = (f[0] - cur[0], f[1] - cur[1])
+        if d == (0, 0):
+            pn += c
+        elif d == (1, 0):
+            ph += c
+        elif d == (0, 1):
+            pa += c
+        elif d == (1, 1):
+            ph += c / 2
+            pa += c / 2
+    return ph / Z, pa / Z, pn / Z
+
+
+def live_state(minute: float, cur=(0, 0), ht_score=None, stop=(0.0, 0.0)) -> dict:
+    """Dakika → kalan yarı oranları. stop = yarıların beklenen uzatma süresi (dakika; veriden ölçülür).
+    Yarı yoğunlukları uzatmalar dahil bütün yarıya aittir; bu yüzden 45' öncesi kalan oran
+    (45+u1−t)/(45+u1), ikinci yarıda (90+u2−t)/(45+u2). 90' anında uzatma süresi hâlâ kalır;
+    dakika > 90 + u2 maçın bitişidir."""
+    u1, u2 = stop
+    t = max(0.0, float(minute))
     if t < 45 and ht_score is None:
-        return {"ht_rem": (45 - t) / 45, "h2_rem": 1.0, "cur": tuple(cur), "ht_score": None}
+        return {"ht_rem": (45 + u1 - t) / (45 + u1), "h2_rem": 1.0, "cur": tuple(cur), "ht_score": None}
     hs = tuple(ht_score) if ht_score is not None else tuple(cur)
-    return {"ht_rem": 0.0, "h2_rem": (90 - max(t, 45)) / 45, "cur": tuple(cur), "ht_score": hs}
+    rem = max(0.0, (90 + u2 - max(t, 45)) / (45 + u2))
+    return {"ht_rem": 0.0, "h2_rem": rem, "cur": tuple(cur), "ht_score": hs}

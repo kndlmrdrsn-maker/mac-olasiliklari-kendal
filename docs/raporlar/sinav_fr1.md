@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — Fransa Ligue 1
 
-Üretim: 2026-12-09T20:22:16Z · Model: `xi=0.001,ridge=8.0,new=0,dc=0,alpha=0.25`
+Üretim: 2026-12-09T21:07:23Z · Model: `xi=0.001,ridge=8.0,new=0,dc=0,alpha=0.25`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 
@@ -21,26 +21,26 @@ Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 305}
 
 | Model | 1X2 LL | 1X2 Brier | RPS | İsabet | 2,5 Ü/A LL | KG LL | Skor LL | İY 1X2 LL | İY/MS LL |
 |---|---|---|---|---|---|---|---|---|---|
-| Seçilen model | 0.9934 | 0.593 | 0.2069 | 0.5272 | 0.6874 | 0.6911 | 3.0287 | 1.0567 | 1.8637 |
-| Yalnız Poisson güçleri | 0.993 | 0.5927 | 0.2068 | 0.5225 | 0.6887 | 0.6928 | 3.032 | 1.0571 | 1.8644 |
-| Elo (sıralı lojit) | 0.9995 | 0.5972 | 0.2086 | 0.5225 | 0.6914 | 0.6927 | 3.179 | — | — |
-| Lig frekansı | 1.0636 | 0.643 | 0.2312 | 0.4563 | 0.6914 | 0.6927 | 3.179 | 1.0869 | 1.9296 |
+| Seçilen model | 0.9939 | 0.5934 | 0.2072 | 0.5272 | 0.688 | 0.6909 | 3.0308 | 1.0589 | 1.8639 |
+| Yalnız Poisson güçleri | 0.9927 | 0.5925 | 0.2068 | 0.5225 | 0.6895 | 0.6925 | 3.0334 | 1.0594 | 1.8646 |
+| Elo (sıralı lojit) | 1.0031 | 0.5999 | 0.2099 | 0.5177 | 0.6914 | 0.6927 | 3.179 | — | — |
+| Lig frekansı | 1.0636 | 0.643 | 0.2312 | 0.4563 | 0.6914 | 0.6927 | 3.179 | 1.0888 | 1.929 |
 
-Kalibrasyon (ECE): H 0.0396, D 0.0029, A 0.0404, OU2.5 0.0115, BTTS 0.0234
+Kalibrasyon (ECE): H 0.0446, D 0.0028, A 0.0401, OU2.5 0.0123, BTTS 0.0261
 Tarihi yaklaşık (Wikipedia'dan tamamlanan) maç oranı: 0.17
 Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 423}
 
 ## Kalibrasyon düzeltmesi
 
-1X2 sıcaklık ölçekleme T=1.3: kalibrasyon dönemi 0.9699 → 0.9637; son sınavda 0.9934 → 0.9927. Uygulanmadı: Kazanç küçük ve sıcaklık ölçekleme ortak skor dağılımından türetilen pazarlar arasındaki tutarlılığı bozar.
+1X2 sıcaklık ölçekleme T=1.3: kalibrasyon dönemi 0.9699 → 0.9637; son sınavda 0.9939 → 0.9929. Uygulanmadı: Kazanç küçük ve sıcaklık ölçekleme ortak skor dağılımından türetilen pazarlar arasındaki tutarlılığı bozar.
 
 ## Canlı (tarihsel yeniden oynatma) sınavı
 
 Dakika t'deki skorla maç sonucu (1X2) log loss. 'prematch' = maç önü tahmini değiştirmeden; 'naive' = skor durumuna koşullu lig frekansı.
 
 **calib**: t=0: model 0.9699 / maç önü 0.9699 / naif 1.0535 (n=305); t=45: model 0.7536 / maç önü 0.9699 / naif 0.8426 (n=305)
-**test**: t=0: model 1.0053 / maç önü 1.0053 / naif 1.0695 (n=351); t=15: model 0.9395 / maç önü 0.9624 / naif 1.012 (n=282); t=30: model 0.8707 / maç önü 0.9624 / naif 0.9129 (n=282); t=45: model 0.8106 / maç önü 1.0053 / naif 0.8429 (n=351); t=60: model 0.7579 / maç önü 0.9624 / naif 0.7531 (n=282); t=75: model 0.6539 / maç önü 0.9624 / naif 0.6768 (n=282)
+**test**: t=0: model 1.0013 / maç önü 1.0013 / naif 1.0651 (n=347); t=15: model 0.9683 / maç önü 0.9975 / naif 1.0465 (n=306); t=30: model 0.8955 / maç önü 0.9975 / naif 0.9552 (n=306); t=45: model 0.8086 / maç önü 1.0013 / naif 0.8404 (n=347); t=60: model 0.7574 / maç önü 0.9975 / naif 0.7777 (n=306); t=75: model 0.6338 / maç önü 0.9975 / naif 0.7074 (n=306)
 
-**Güncel sezon (gol dakikalı maçlar)**: t=0: model 1.0586 / maç önü 1.0586 (n=45); t=45: model 0.9032 / maç önü 1.0586 (n=45)
+**Güncel sezon (gol dakikalı maçlar)**: t=0: model 1.0299 / maç önü 1.0299 (n=41); t=45: model 0.8955 / maç önü 1.0299 (n=41)
 
 Not: Gerçek canlı veri gecikmesi bu sınavda ölçülmez; olay zamanları sonradan kaydedilmiş veriden gelir.

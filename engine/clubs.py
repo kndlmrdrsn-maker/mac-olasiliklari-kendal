@@ -311,6 +311,7 @@ def backtest(played: list[dict], start: str, end: str | None) -> dict:
         mm = dict(m, home_name=m["home_name"], away_name=m["away_name"])
         r = _record(mm, lh, la, J, cut, max(x["date"] for x in played if x["date"] < cut.isoformat()))
         r["comp"] = m["comp"]
+        r["half"], r["rho"] = gm.half, 0.0
         recs.append(r)
     # frekans (iklim) temel modeli: test başlangıcından önceki 2 yılın kupa maçları
     past = [m for m in played if m.get("cup") and _minus(start, 730) <= m["date"] < start]

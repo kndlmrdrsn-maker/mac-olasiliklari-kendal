@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kupon Oluşturucu</title>
+  <link rel="stylesheet" href="kupon.css?v=3">
+  <script src="kupon-core.js?v=3" defer></script>
+  <script src="kupon.js?v=3" defer></script>
+</head>
+<body>
+  <main class="kupon" id="kupon" data-data-root="../data/">
+    <header class="page-head">
+      <p class="back"><a href="../">← Maç Olasılıkları</a></p>
+      <h1>Kupon Oluşturucu</h1>
+      <p id="data-status" role="status">Maçlar yükleniyor…</p>
+    </header>
+    <div class="layout">
+      <section aria-label="Maç seçimi">
+        <fieldset class="mode">
+          <legend>Kupon türü</legend>
+          <label><input type="radio" name="mode" value="manual" checked><span>Manuel Kupon</span></label>
+          <label><input type="radio" name="mode" value="high"><span>Yüksek Olasılık</span></label>
+          <label><input type="radio" name="mode" value="surprise"><span>Sürpriz Kupon</span></label>
+        </fieldset>
+        <div id="auto-panel" class="auto" hidden>
+          <p id="auto-hint"></p>
+          <button type="button" class="primary" id="generate">Kupon oluştur</button>
+        </div>
+        <p id="message" class="message" role="status"></p>
+
+        <div class="filters">
+          <label class="search">Takım ara<input id="query" type="search" placeholder="Takım adı girin" autocomplete="off"></label>
+          <label>Tarih<select id="date"></select></label>
+          <label>Ülke<select id="country"></select></label>
+          <label>Lig<select id="league"></select></label>
+        </div>
+        <div id="fixtures"></div>
+      </section>
+
+      <aside class="slip" id="slip" aria-labelledby="slip-title">
+        <div class="slip-head">
+          <h2 id="slip-title">Kupon</h2>
+          <span id="selection-count"></span>
+        </div>
+        <ul id="selections"></ul>
+        <p id="empty-slip" class="empty-slip">Henüz seçim eklenmedi.</p>
+        <div class="slip-total">
+          <span>Kuponun tutma olasılığı (model)</span>
+          <strong id="total-prob">—</strong>
+        </div>
+        <div class="slip-total">
+          <span>Model adil oranı (1 / olasılık)</span>
+          <strong id="total-odds">—</strong>
+        </div>
+        <p class="fine">Maçlar birbirinden bağımsız kabul edilir; toplam olasılık seçimlerin olasılıklarının çarpımıdır.
+          Gerçek bahis oranı gösterilmez: izinli ve ücretsiz bir oran kaynağı yoktur.</p>
+        <p class="fine">Olasılıklar model tahminidir. Sonuçlar garanti değildir.</p>
+      </aside>
+    </div>
+    <a href="#slip" id="mobile-slip" class="mobile-slip" hidden></a>
+  </main>
+</body>
+</html>

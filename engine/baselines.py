@@ -17,11 +17,11 @@ class Climatology:
     """Eğitim dönemindeki (son ~2 yıl) göreli frekanslar. 'Bilgisiz' referans."""
 
     def __init__(self, matches, cutoff: date, days: int = 730):
-        rows = [m for m in matches if m["hg"] is not None and not m.get("awarded")
-                and 0 < (cutoff - date.fromisoformat(m["date"])).days <= days]
+        from .model import known_before
+        rows = [m for m in matches if not m.get("awarded") and known_before(m, cutoff)
+                and (cutoff - date.fromisoformat(m["date"])).days <= days]
         if len(rows) < 50:
-            rows = [m for m in matches if m["hg"] is not None and not m.get("awarded")
-                    and date.fromisoformat(m["date"]) < cutoff]
+            rows = [m for m in matches if not m.get("awarded") and known_before(m, cutoff)]
         hg = np.array([m["hg"] for m in rows])
         ag = np.array([m["ag"] for m in rows])
         self.p1x2 = np.array([(hg > ag).mean(), (hg == ag).mean(), (hg < ag).mean()])

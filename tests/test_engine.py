@@ -115,7 +115,7 @@ def test_market_consistency(lh, la, rho):
     assert mk["team_goals"]["H"]["0.5"] >= mk["team_goals"]["H"]["1.5"] >= mk["team_goals"]["H"]["2.5"]
     assert mk["btts"]["yes"] <= min(mk["team_goals"]["H"]["0.5"], mk["team_goals"]["A"]["0.5"]) + 1e-9
     assert abs(sum(mk["more_goals_half"].values()) - 1) < 1e-4
-    if rho == 0:  # maç sonu = ilk yarı + ikinci yarı (beklenen gol düzeyinde)
+    if True:  # maç sonu = ilk yarı + ikinci yarı (aynı yol ölçüsü; ρ≠0 iken de)
         ht_g = (J["ht"] * np.add.outer(np.arange(J["ht"].shape[0]), np.arange(J["ht"].shape[1]))).sum()
         h2_g = (J["h2"] * np.add.outer(np.arange(J["h2"].shape[0]), np.arange(J["h2"].shape[1]))).sum()
         assert abs(mk["xg"]["H"] + mk["xg"]["A"] - (ht_g + h2_g)) < 1e-3
@@ -134,7 +134,7 @@ def test_live_reduces_to_prematch_and_end():
     for t in (10, 44, 46, 80):
         st = live_state(t, (1, 0), (1, 0) if t > 45 else None)
         ng = next_goal(1.5, 1.0, HALF, st["ht_rem"], st["h2_rem"], st["cur"], st["ht_score"])
-        assert abs(ng["H"] + ng["A"] + ng["none"] - 1) < 1e-9
+        assert abs(ng["H"] + ng["A"] + ng["none"] - 1) < 1e-7
 
 
 def test_live_monotone_in_time():
@@ -191,27 +191,63 @@ def test_walk_forward_trains_only_on_past():
 
 # ---------------------------------------------------------------- tarayıcı motoru eşdeğerliği
 
-def test_js_engine_parity():
+STOP = (2.0, 4.5)
+
+
+@pytest.mark.parametrize("rho", [0.0, -0.12])
+def test_js_engine_parity(rho):
+    """Canlı motor: Python ↔ JS, Dixon–Coles açık ve kapalı, uzatma süresi eşlemesiyle."""
     cases = [(1.5, 1.0, 0, (0, 0), None), (1.5, 1.0, 30, (0, 1), None), (1.2, 1.8, 60, (2, 1), (1, 1)),
-             (0.9, 1.1, 45, (0, 0), (0, 0)), (2.1, 0.7, 85, (3, 0), (2, 0))]
+             (0.9, 1.1, 45, (0, 0), (0, 0)), (2.1, 0.7, 85, (3, 0), (2, 0)), (1.3, 1.2, 70, (0, 0), (0, 0)),
+             (1.3, 1.2, 20, (1, 0), None), (1.4, 1.1, 92, (1, 1), (0, 1))]
     script = (
         "const F=require(process.argv[1]);const cs=JSON.parse(process.argv[2]);const H=JSON.parse(process.argv[3]);"
-        "console.log(JSON.stringify(cs.map(c=>{const r=F.live({lh:c[0],la:c[1],half:H},c[2],c[3],c[4]);"
+        "const rho=+process.argv[4];const stop=JSON.parse(process.argv[5]);"
+        "console.log(JSON.stringify(cs.map(c=>{const r=F.live({lh:c[0],la:c[1],half:H,rho,stop},c[2],c[3],c[4]);"
         "return [r.x.H,r.x.D,r.x.A,r.ou[2.5],r.btts,r.next.H,r.next.A,r.next.none];})))"
     )
-    js = subprocess.run(["node", "-e", script, str(ROOT / "site" / "engine.js"), json.dumps(cases), json.dumps(HALF)],
-                        capture_output=True, text=True, check=True)
+    js = subprocess.run(["node", "-e", script, str(ROOT / "site" / "engine.js"), json.dumps(cases), json.dumps(HALF),
+                         str(rho), json.dumps(STOP)], capture_output=True, text=True, check=True)
     out = json.loads(js.stdout)
     for c, o in zip(cases, out):
-        st = live_state(c[2], c[3], c[4])
-        J = joint(c[0], c[1], HALF, ht_rem=st["ht_rem"], h2_rem=st["h2_rem"], cur=st["cur"], ht_score=st["ht_score"])
+        st = live_state(c[2], c[3], c[4], STOP)
+        J = joint(c[0], c[1], HALF, rho, ht_rem=st["ht_rem"], h2_rem=st["h2_rem"], cur=st["cur"], ht_score=st["ht_score"])
         mk = from_joint(J)
-        ng = next_goal(c[0], c[1], HALF, st["ht_rem"], st["h2_rem"], st["cur"], st["ht_score"])
+        ng = next_goal(c[0], c[1], HALF, st["ht_rem"], st["h2_rem"], st["cur"], st["ht_score"], dc=J["dc"])
         ft = J["ft"]
         tot = np.add.outer(np.arange(ft.shape[0]), np.arange(ft.shape[1]))
         btts = ft[1:, 1:].sum()
         py = [mk["1x2"]["H"], mk["1x2"]["D"], mk["1x2"]["A"], ft[tot > 2.5].sum(), btts, ng["H"], ng["A"], ng["none"]]
         assert np.allclose(o, py, atol=2e-5), (c, o, py)
+        # tek olasılık sözleşmesi: 'başka gol olmaz' = P(maç sonu = mevcut skor)
+        assert abs(ng["none"] - ft[c[3][0], c[3][1]]) < 1e-7
+        assert abs(ng["H"] + ng["A"] + ng["none"] - 1) < 1e-7
+
+
+@pytest.mark.parametrize("rho", [0.0, -0.12, 0.1])
+def test_live_minute_zero_equals_prematch(rho):
+    """Denetim bulgusu: 0. dakika ve 0-0'da canlı hesap maç önü dağılımıyla birebir aynı olmalı."""
+    pre = joint(1.45, 1.05, HALF, rho)
+    st = live_state(0, (0, 0), None, STOP)
+    j0 = joint(1.45, 1.05, HALF, rho, ht_rem=st["ht_rem"], h2_rem=st["h2_rem"], cur=st["cur"], ht_score=st["ht_score"])
+    for k in ("ft", "ht", "htft", "h2"):
+        assert np.allclose(pre[k], j0[k], atol=1e-12)
+    ng = next_goal(1.45, 1.05, HALF, st["ht_rem"], st["h2_rem"], (0, 0), None, dc=j0["dc"])
+    assert abs(ng["none"] - pre["ft"][0, 0]) < 1e-7  # yalnızca 10 gol kesme kuyruğu kadar
+    # İY/MS satır/sütun toplamları, ilk yarı ve maç sonu ile aynı yol ölçüsünden gelir
+    mk = from_joint(pre)
+    assert np.allclose(pre["htft"].sum(0), [mk["1x2"]["H"], mk["1x2"]["D"], mk["1x2"]["A"]], atol=1e-5)
+    assert np.allclose(pre["htft"].sum(1), [mk["ht_1x2"]["H"], mk["ht_1x2"]["D"], mk["ht_1x2"]["A"]], atol=1e-5)
+    assert np.all(pre["ft"] >= 0) and np.isfinite(pre["ft"]).all()
+
+
+def test_dc_rho_is_clamped_positive():
+    from engine.model import tau_table
+    for lh, la, rho in [(4.0, 3.0, 0.15), (0.2, 0.3, -0.25), (6.0, 0.1, -0.25)]:
+        t = tau_table(lh, la, rho)
+        assert all(v > 0 for v in t.values())
+        J = joint(lh, la, HALF, rho)
+        assert np.all(J["ft"] >= 0) and abs(J["ft"].sum() - 1) < 1e-9
 
 
 # ---------------------------------------------------------------- tahmin kaydı zamanlaması
@@ -224,18 +260,27 @@ def test_prediction_log_timing(tmp_path, monkeypatch):
     # saat bilinmiyorsa güvenli son an = tarih − 3 gün 00:00 yerel (TR: UTC+3)
     assert build.kickoff_guard_utc(m_unknown, "Europe/Istanbul") == "2026-12-09T21:00:00Z"
     assert build.kickoff_guard_utc(m_known, "Europe/Istanbul") == "2026-12-13T17:00:00Z"
-    mk = {"1x2": {"H": .5, "D": .3, "A": .2}, "ou": {"2.5": {"over": .5}}, "btts": {"yes": .5}}
-    base = {"status": "upcoming", "home": "a", "away": "b", "lh": 1, "la": 1, "markets": mk, "model_version": "v"}
+    assert build.kickoff_utc(m_unknown, "Europe/Istanbul") is None  # saat bilinmiyorsa uydurulmaz
+    mk = {"1x2": {"H": .5, "D": .3, "A": .2}, "ou": {"1.5": {"over": .7}, "2.5": {"over": .4}, "3.5": {"over": .2}},
+          "btts": {"yes": .45}, "ht_1x2": {"H": .3, "D": .5, "A": .2}}
+    base = {"status": "upcoming", "home": "a", "away": "b", "lh": 1, "la": 1, "markets": mk, "model_version": "v",
+            "predicted_at": "2026-12-10T07:55:00Z"}
     preds = [dict(base, id="ok", kickoff_utc="2026-12-13T17:00:00Z", log_guard_utc="2026-12-13T17:00:00Z"),
              dict(base, id="late", kickoff_utc="2026-12-13T17:00:00Z", log_guard_utc="2026-12-09T21:00:00Z"),
+             dict(base, id="notime", kickoff_utc=None, log_guard_utc="2026-12-09T21:00:00Z"),
              dict(base, id="unres", status="unresolved", kickoff_utc="2026-10-01T17:00:00Z", log_guard_utc="2026-10-01T17:00:00Z")]
     n = build.log_predictions("xx", preds, "2026-12-10T08:00:00Z", "sig1")
     assert n == 1
     assert build.log_predictions("xx", preds, "2026-12-10T09:00:00Z", "sig1") == 0   # aynı veri/model: tekrar yazılmaz
     assert build.log_predictions("xx", preds, "2026-12-10T09:00:00Z", "sig2") == 1   # yeni veri: yeni kayıt
     rows = [json.loads(l) for l in (tmp_path / "predictions_xx.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert all(r["logged_at"] < r["kickoff_utc"] for r in rows)
-    # değerlendirme: maç başına başlama anından önceki en son kayıt kullanılır
-    ms = [{"id": "ok", "hg": 2, "ag": 0, "date": "2026-12-13"}]
+    # başlama saati ile kayıt sınırı ayrı alanlar; tahmin zamanı kayıt sınırından önce
+    assert all(r["logged_at"] < r["log_guard_utc"] and r["predicted_at"] < r["log_guard_utc"] for r in rows)
+    assert all(r["kickoff_utc"] == "2026-12-13T17:00:00Z" for r in rows)
+    # değerlendirme: maç başına başlama anından önceki en son kayıt kullanılır; bütün kayıtlı pazarlar puanlanır
+    ms = [{"id": "ok", "hg": 2, "ag": 0, "date": "2026-12-13", "hthg": 1, "htag": 0}]
     ev = build.prospective_eval("xx", ms)
+    c = ev["categories"]
+    assert c["p1x2"]["correct"] == 1 and c["ou25"]["correct"] == 1 and c["btts"]["correct"] == 1
+    assert c["ou15"]["correct"] == 1 and c["ht1x2"]["wrong"] == 1
     assert ev["resolved"] == 1 and ev["recent"][0]["logged_at"] == "2026-12-10T09:00:00Z"

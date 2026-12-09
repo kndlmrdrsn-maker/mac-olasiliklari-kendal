@@ -8,17 +8,16 @@ on:
     - cron: "40 21 * * 5,6,0,1"  # maç günleri akşamı 00:40 (TR) — sonuçlar daha erken görülsün
   push:                         # kod değişince hemen yayınla (botun GITHUB_TOKEN commit'leri tetiklemez)
     branches: [main]
-    paths: ["engine/**", "site/*.html", "site/*.js", "site/*.css", "tests/**", ".github/workflows/**", "requirements.txt"]
+    paths: ["engine/**", "veri_motoru/**", "site/*.html", "site/*.js", "site/*.css", "site/kupon/**", "site/oran/**", "tests/**", ".github/workflows/**", "requirements.txt"]
   workflow_dispatch:
     inputs:
       mode:
-        description: "normal | evaluate | select"
-        default: "normal"
+        description: "Derleme kipi"
+        type: choice
+        options: [normal, evaluate, select]
+        default: normal
 
-permissions:
-  contents: write
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
   group: foam-build
@@ -28,6 +27,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,13 +46,17 @@ jobs:
           restore-keys: raw-
       - run: pip install -r requirements.txt
       - name: Testler
-        run: python -m pytest -q
-      - name: Derleme
         run: |
-          MODE="${{ github.event.inputs.mode }}"
+          python -m pytest -q
+          node --test tests/kupon.test.cjs tests/oran.test.cjs
+      - name: Derleme
+        env:
+          MODE: ${{ github.event.inputs.mode }}
+          SCHED: ${{ github.event.schedule }}
+        run: |
           EXTRA=""
-          # Haftalık (pazartesi) sınav raporlarını yenile; seçim yalnızca elle tetiklenir
-          if [ "$(date -u +%u)" = "1" ] || [ "$MODE" = "evaluate" ]; then EXTRA="--evaluate"; fi
+          # Haftalık (pazartesi sabahı) sınav + şampiyon/rakip kontrolü; tam seçim yalnızca elle tetiklenir
+          if { [ "$(date -u +%u)" = "1" ] && [ "$SCHED" = "20 4 * * *" ]; } || [ "$MODE" = "evaluate" ]; then EXTRA="--evaluate"; fi
           if [ "$MODE" = "select" ]; then EXTRA="--select --evaluate"; fi
           python -m engine.build $EXTRA
       - name: Kayıtları depoya işle (tahmin günlüğü sonuçtan önceki zaman damgasıyla saklanır)
@@ -60,13 +65,22 @@ jobs:
           git config user.email "foam-bot@users.noreply.github.com"
           git add data/state models site/data docs/raporlar
           git diff --cached --quiet || git commit -m "Veri ve tahmin güncellemesi $(date -u +%Y-%m-%dT%H:%MZ)"
-          git push
+          # dışarıdan gelen commit'lerle yarış: yeniden temellendir ve 3 kez dene
+          for i in 1 2 3; do
+            if git push; then exit 0; fi
+            sleep $((i * 10))
+            git pull --rebase --strategy-option=theirs origin "${GITHUB_REF_NAME}" || { git rebase --abort; exit 1; }
+          done
+          exit 1
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.d.outputs.page_url }}

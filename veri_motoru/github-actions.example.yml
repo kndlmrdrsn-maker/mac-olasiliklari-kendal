@@ -1,0 +1,63 @@
+# Kopyalanmadan önce README'deki dizin varsayımını ve kaynak lisanslarını inceleyin.
+name: Futbol veri arsivi
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+    - cron: "47 14 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: futbol-veri-arsivi
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: Futbol_Veri_Motoru
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Arsiv onbellegini al
+        uses: actions/cache/restore@v4
+        with:
+          key: futbol-veri-v1-${{ github.run_id }}
+          restore-keys: futbol-veri-v1-
+          path: Futbol_Veri_Motoru/data/archive.sqlite3
+      - name: Testler
+        run: python -m unittest -v
+      - name: Verileri yenile
+        id: collect
+        continue-on-error: true
+        run: python motor.py collect
+      - name: Kapsam raporu
+        if: always() && steps.collect.outcome != 'skipped'
+        run: python motor.py report --output out/coverage.json
+      - name: Ana proje icin Super Lig cikisi
+        if: always() && steps.collect.outcome != 'skipped'
+        run: python motor.py export --league tr1 --format bot --output out/bot_tr1.json
+      - name: Arsivi sonraki calisma icin sakla
+        if: always() && steps.collect.outcome != 'skipped' && hashFiles('Futbol_Veri_Motoru/data/archive.sqlite3') != ''
+        uses: actions/cache/save@v4
+        with:
+          key: futbol-veri-v1-${{ github.run_id }}
+          path: Futbol_Veri_Motoru/data/archive.sqlite3
+      - name: Surec raporlarini yukle
+        if: always() && steps.collect.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: futbol-veri-raporu
+          path: Futbol_Veri_Motoru/out/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Kaynak hatasini isaretle
+        if: steps.collect.outcome == 'failure'
+        run: exit 1

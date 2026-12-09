@@ -35,6 +35,8 @@ nav.tabs .in{display:flex;gap:4px;flex-wrap:wrap;max-width:1240px;margin:0 auto;
 @media(max-width:700px){nav.tabs .in{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}nav.tabs button{flex:none;white-space:nowrap}}
 nav.tabs button{background:transparent;color:var(--mute);border-radius:8px}
 nav.tabs button[aria-selected=true]{background:var(--soft);color:var(--ink)}
+nav.tabs a.tl{display:inline-flex;align-items:center;flex:none;min-height:44px;padding:0 16px;border-radius:8px;color:var(--mute);text-decoration:none;font:600 16px/1 Barlow,system-ui,sans-serif;white-space:nowrap}
+nav.tabs a.tl:hover{color:var(--ink);background:var(--soft)}
 button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 main{max-width:1240px;margin:0 auto;padding:20px max(4vw,16px) 60px}
 .grid{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:24px;align-items:start}
@@ -133,3 +135,7 @@ table.m.na td:last-child{color:var(--mute);font-style:italic}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:6px 0 12px}
 .seg button{border:0;background:transparent;color:var(--ink);padding:8px 14px;font:inherit;cursor:pointer}
 .seg button[aria-selected=true]{background:var(--h);color:#fff}
+
+/* uzun seçenekli listeler dar ekranda taşmasın */
+select{max-width:100%}
+label.note{max-width:100%;display:inline-block}

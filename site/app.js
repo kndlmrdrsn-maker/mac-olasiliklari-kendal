@@ -13,8 +13,8 @@ const fold = s => String(s || "").toLocaleLowerCase("tr").normalize("NFD").repla
 const S = { idx: null, fx: [], C: {}, EV: {}, tab: "maclar", sel: null, f: { q: "", country: "", comp: "", day: "" } };
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
 const KIND = { league: "Lig", cup: "Kupa", intl: "Millî maç" };
-const fileOf = (kind, comp) => kind === "league" ? `league_${comp}` : (kind === "cup" ? "cups" : "intl");
-const evalOf = (kind, comp) => kind === "league" ? `eval_${comp}` : (kind === "cup" ? "eval_cups" : "eval_intl");
+const fileOf = (kind, comp) => kind === "league" ? `league_${comp}` : (kind === "cup" ? "cups" : comp);
+const evalOf = (kind, comp) => kind === "league" ? `eval_${comp}` : (kind === "cup" ? "eval_cups" : `eval_${comp}`);
 
 async function getJSON(path) {
   const r = await fetch(path, { cache: "no-cache" });
@@ -134,7 +134,9 @@ async function showFixture(lf) {
       <div class="meta">${meta}</div><div class="alert" style="margin-top:14px"><b>Bu maç için olasılık hesaplanmadı.</b> ${esc(f.insufficient || "Veri yetersiz.")} Tahmin uydurulmaz.</div></article>`;
     return;
   }
-  const extra = lf.kind === "league" ? `Son sonuç: ${C.freshness.last_result_date ? fdate(C.freshness.last_result_date) : "—"}` : "";
+  let extra = lf.kind === "league" ? `Son sonuç: ${C.freshness.last_result_date ? fdate(C.freshness.last_result_date) : "—"}` : "";
+  if (f.time_source === "openligadb") extra += " · Başlama saati: OpenLigaDB (ODbL)";
+  if (C.outage) extra += ` · Kaynak kesintisi: son sağlıklı veri ${fdt(C.outage.last_ok_at)}`;
   renderAnalysis($("#detail"), {
     home: f.home, away: f.away, m: f.markets, explain: f.explain, ev, kind: lf.kind,
     meta: `${meta} · Tahmin: ${fdt(f.predicted_at)}${extra ? " · " + extra : ""}`,
@@ -343,7 +345,7 @@ function wireManual(up) {
     const inH2 = t >= 45; $("#lv-ht-row").classList.toggle("hide", !inH2);
     let ht = null;
     if (inH2) { const hh = Math.min(get("lv-hh"), cur[0]), ha = Math.min(get("lv-ha"), cur[1]); $("#lv-hh").textContent = hh; $("#lv-ha").textContent = ha; ht = [hh, ha]; }
-    const r = FOAM.live({ lh: f.lh, la: f.la, half: C.half }, t, cur, ht);
+    const r = FOAM.live({ lh: f.lh, la: f.la, half: C.half, rho: C.rho || 0, stop: C.stop }, t, cur, ht);
     $("#lv-out").innerHTML = liveBlock(r, f.home, f.away, t, cur);
   };
   $("#v-canli").querySelectorAll("[data-s]").forEach(b => b.onclick = () => {
@@ -367,7 +369,8 @@ async function wireReplayLeague() {
      <div class="fig" id="rp-fig"><svg id="rp-svg" role="img" aria-label="Dakikaya göre maç sonucu olasılıkları"></svg></div>
      <div id="rp-out"></div>
      <p class="note">Maç önü gol beklentileri, o maçın haftasından önceki verilerle eğitilmiş modelden gelir (kronolojik sınav kaydı). Bu mod gerçek canlı akış değildir.</p>`;
-  const series = r => Array.from({ length: 91 }, (_, t) => FOAM.live({ lh: r.lh, la: r.la, half: L.half }, t === 90 ? 89.999 : t, scoreAt(r, t), t >= 45 ? [r.hthg, r.htag] : null));
+  // her geçmiş maç, o haftanın modelinin yarı parametreleri ve ρ'su ile oynatılır; 90' = maç bitti (uzatmalar dahil)
+  const series = r => Array.from({ length: 91 }, (_, t) => FOAM.live({ lh: r.lh, la: r.la, half: r.half || L.half, rho: r.rho || 0, stop: L.stop }, t === 90 ? 999 : t, scoreAt(r, t), t >= 45 ? [r.hthg, r.htag] : null));
   let r = rep.find(x => x.id === S.repSel), ser = series(r);
   const svg = $("#rp-svg");
   const draw = () => {
@@ -401,18 +404,20 @@ function compSelect(id, list, cur) {
 }
 async function renderEvalTab() {
   const list = S.idx.competitions.filter(c => c.status !== "outage" && c.status !== "no_data" && (c.kind !== "cup" || c.id === "ucl"));
-  const items = list.map(c => c.kind === "cup" ? { ...c, id: "cups", name: "Kupalar (Avrupa ve yerel, ortak model)", country: "Kulüp" } : c);
-  S.evSel = S.evSel || "tr1";
+  const items = [{ id: "ozet", name: "Bütün yarışmalar — tahmin türlerine göre başarı", country: "Özet", status: "ok" }]
+    .concat(list.map(c => c.kind === "cup" ? { ...c, id: "cups", name: "Kupalar (Avrupa ve yerel, ortak model)", country: "Kulüp" } : c));
+  S.evSel = S.evSel || "ozet";
   const it = items.find(c => c.id === S.evSel) || items[0];
   if (!it) { $("#v-dogrulama").innerHTML = `<div class="empty">Sınav raporu yok.</div>`; return; }
   $("#v-dogrulama").innerHTML = compSelect("ev-c", items, it.id) + `<div id="ev-box"><div class="empty">Yükleniyor…</div></div>`;
   $("#ev-c").onchange = () => { location.hash = "dogrulama-" + $("#ev-c").value; };
-  if (it.kind === "league") {
+  if (it.id === "ozet") renderEvalOverview();
+  else if (it.kind === "league") {
     const [L, ev] = await Promise.all([comp(`league_${it.id}`), evalf(`eval_${it.id}`)]);
     renderEvalLeague(L, ev);
   } else {
-    const ev = await evalf(it.id === "cups" ? "eval_cups" : "eval_intl");
-    const C = await comp(it.id === "cups" ? "cups" : "intl");
+    const ev = await evalf(it.id === "cups" ? "eval_cups" : `eval_${it.id}`);
+    const C = await comp(it.id === "cups" ? "cups" : it.id);
     renderEvalSimple(it, ev, C);
   }
 }
@@ -422,6 +427,49 @@ function scoreRow(name, s) {
 }
 const SCOREHEAD = `<thead><tr><th>Model</th><th>n</th><th>1X2 log loss</th><th>RPS</th><th>İsabet</th><th>2,5 Ü/A LL</th><th>KG LL</th><th>Skor LL</th><th>İY LL</th></tr></thead>`;
 const CUPNAME = { ucl: "Şampiyonlar Ligi", uel: "Avrupa Ligi", uecl: "Konferans Ligi" };
+const ci = c => c ? ` <span class="note">(${pct(c[0])}–${pct(c[1])})</span>` : "";
+function cardTable(sc, title) {
+  if (!sc || !sc.categories || !Object.keys(sc.categories).length) return "";
+  const rows = Object.values(sc.categories);
+  return `<h3>${title}</h3>
+   <p class="note">"Doğru": modelin en olası gördüğü seçenek gerçekleşti. Başarı yanındaki aralık haftalık blok bootstrap %90 güven aralığıdır.
+   Log loss düşük = iyi; parantez içi aynı türde lig frekansı (bilgisiz tahmin). ECE: verilen olasılık ile gerçekleşme oranı arasındaki ortalama fark (olasılık güvenilirliği; 0'a yakın = güvenilir).</p>
+   <div class="scroll"><table class="m stack"><thead><tr><th>Tahmin türü</th><th>Maç</th><th>Doğru</th><th>Yanlış</th><th>Başarı</th><th>Ort. olasılık</th><th>Log loss (frekans)</th><th>ECE</th></tr></thead><tbody>
+   ${rows.map(r => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${r.correct}</td><td>${r.wrong}</td><td>${pct(r.accuracy)}${ci(r.accuracy_ci90)}</td><td>${pct(r.avg_conf)}</td>
+     <td>${num(r.logloss, 3)}${r.base_logloss != null ? ` (${num(r.base_logloss, 3)})${r.beats_base === false ? ` <span class="badge warn">frekanstan iyi değil</span>` : ""}` : ""}</td><td>${pct(r.ece)}</td></tr>`).join("")}</tbody></table></div>
+   ${bandsHtml(sc.categories["1x2"])}`;
+}
+function bandsHtml(r) {
+  if (!r || !r.bands) return "";
+  return `<p class="note">Maç sonucunda güven bandına göre: ${r.bands.map(b => `${esc(b.band)} → ${b.n} maç, beklenen ${pct(b.pred)}, gerçekleşen ${pct(b.obs)}`).join(" · ")}</p>`;
+}
+function prospHtml(pr) {
+  if (!pr) return "";
+  const cats = Object.values(pr.categories || {});
+  return `<h3>Sonuçtan önce kaydedilen tahminler (ileriye dönük)</h3>
+   <p class="note">Her maç için başlama saatinden önce kaydedilen son tahmin, gerçekleşen sonuçla karşılaştırılır. Bu, geçmişe dönük sınavdan bağımsız, en temiz başarı ölçüsüdür.</p>
+   ${cats.length ? `<div class="scroll"><table class="m stack"><thead><tr><th>Tahmin türü</th><th>Maç</th><th>Doğru</th><th>Yanlış</th><th>Başarı</th><th>Log loss</th></tr></thead><tbody>
+    ${cats.map(c => `<tr><td>${esc(c.name)}</td><td>${c.n}</td><td>${c.correct}</td><td>${c.wrong}</td><td>${pct(c.accuracy)}</td><td>${num(c.logloss, 3)}</td></tr>`).join("")}</tbody></table></div>`
+    : `<p>Henüz sonuçlanmış kayıtlı tahmin yok. ${pr.matches_with_prediction || 0} maç için başlama saatinden önce tahmin kaydedildi (${pr.logged || 0} kayıt).</p>`}`;
+}
+let OV_CAT = "1x2";
+function renderEvalOverview() {
+  const sc = S.idx.scorecard || {}, all = sc.all || {}, per = sc.leagues || {};
+  if (!Object.keys(all).length) { $("#ev-box").innerHTML = `<div class="empty">Kategori karnesi henüz üretilmedi (haftalık sınav çalışınca dolar).</div>`; return; }
+  const cats = Object.entries(all);
+  if (!all[OV_CAT]) OV_CAT = cats[0][0];
+  const lg = Object.entries(per).filter(([, v]) => v.categories[OV_CAT]).sort((a, b) => b[1].categories[OV_CAT].accuracy - a[1].categories[OV_CAT].accuracy);
+  $("#ev-box").innerHTML = `<h2>Tahmin türlerine göre başarı (bütün yarışmalar, son sınav dönemi)</h2>
+   <p class="note">Geçmiş maçlarda, her maç yalnızca o tarihten önceki verilerle tahmin edildi (kronolojik sınav). "Doğru" = modelin en olası gördüğü seçenek gerçekleşti.
+   Başarı yüzdesi tek başına yanıltıcı olabilir: olasılığın güvenilirliği için log loss (frekansla kıyas) ve ECE sütunlarına bakın.</p>
+   <div class="scroll"><table class="m stack"><thead><tr><th>Tahmin türü</th><th>Maç</th><th>Doğru</th><th>Yanlış</th><th>Başarı</th><th>Log loss (frekans)</th><th>ECE</th></tr></thead><tbody>
+   ${cats.map(([k, r]) => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${r.correct}</td><td>${r.wrong}</td><td>${pct(r.accuracy)}</td><td>${num(r.logloss, 3)}${r.base_logloss != null ? ` (${num(r.base_logloss, 3)})` : ""}</td><td>${pct(r.ece)}</td></tr>`).join("")}</tbody></table></div>
+   <h3>Yarışmalara göre</h3>
+   <label class="note">Tahmin türü <select id="ov-cat">${cats.map(([k, r]) => `<option value="${k}" ${k === OV_CAT ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select></label>
+   <div class="scroll"><table class="m stack"><thead><tr><th>Yarışma</th><th>Maç</th><th>Doğru</th><th>Yanlış</th><th>Başarı</th><th>Log loss (frekans)</th><th>ECE</th></tr></thead><tbody>
+   ${lg.map(([id, v]) => { const r = v.categories[OV_CAT]; return `<tr><td><a href="#dogrulama-${esc(id)}">${esc(v.name)}</a></td><td>${r.n}</td><td>${r.correct}</td><td>${r.wrong}</td><td>${pct(r.accuracy)}</td><td>${num(r.logloss, 3)}${r.base_logloss != null ? ` (${num(r.base_logloss, 3)})` : ""}</td><td>${pct(r.ece)}</td></tr>`; }).join("")}</tbody></table></div>`;
+  $("#ov-cat").onchange = () => { OV_CAT = $("#ov-cat").value; renderEvalOverview(); };
+}
 function renderEvalSimple(it, ev, C) {
   if (!ev) { $("#ev-box").innerHTML = `<div class="empty">Sınav raporu yüklenemedi.</div>`; return; }
   const t = ev.periods.test, c = ev.periods.calib;
@@ -440,7 +488,8 @@ function renderEvalSimple(it, ev, C) {
    ${pen ? `<h3>Penaltı golü olasılığı</h3><p>${pen.n} maçta log loss: model ${num(pen.model_logloss, 4)}, sabit oran ${num(pen.constant_logloss, 4)} (${pen.model_logloss < pen.constant_logloss ? "model daha iyi" : "model sabit orandan iyi değil"}).</p>` : ""}
    <h3>Kalibrasyon eğrisi (son sınav)</h3><div class="fig" style="max-width:560px"><svg id="cal" role="img" aria-label="Tahmin edilen ve gerçekleşen oranlar"></svg></div>
    ${C && C.leagues_rating ? `<h3>Liglerin göreli gücü (ligler arası maçlardan)</h3><div class="scroll"><table class="m"><tbody>${Object.entries(C.leagues_rating).map(([k, v]) => { const x = S.idx.competitions.find(c => c.id === k) || {}; return `<tr><td>${esc(x.country || "")} · ${esc(x.name || k)}</td><td>${v > 0 ? "+" : ""}${num(v, 0)}</td></tr>`; }).join("")}</tbody></table></div><p class="note">Ligler yalnızca Avrupa kupaları ve kupa maçlarıyla birbirine bağlanır; az maçla bağlanan liglerin puanı daha belirsizdir.</p>` : ""}
-   ${C ? `<h3>Sonuçtan önce kaydedilen tahminler</h3><p>${C.prospective && C.prospective.resolved ? `${C.prospective.resolved} maç sonuçlandı: 1X2 log loss ${num(C.prospective["1x2_logloss"], 4)}, isabet ${pct(C.prospective["1x2_accuracy"])}.` : "Henüz sonuçlanmış kayıtlı tahmin yok; sonuçlar geldikçe dolacak."}</p>` : ""}`;
+   ${cardTable(t.scorecard, `Tahmin türlerine göre başarı (son sınav, ${t.scorecard ? t.scorecard.n : 0} maç)`)}
+   ${C ? prospHtml(C.prospective) : ""}`;
   if (t.calibration && t.calibration.H) drawCal(t.calibration);
 }
 function renderEvalLeague(L, ev) {
@@ -463,6 +512,8 @@ function renderEvalLeague(L, ev) {
     <div class="kpi"><div class="n">${pr.resolved || 0}</div><div class="l">sonuçtan önce kaydedilip sonuçlanan tahmin (${pr.logged || 0} kayıt)</div></div></div>
    <h3>Son sınav (${esc(t.range.join(" → "))})</h3>${tbl(t)}
    <p class="note">Tarihi yaklaşık maç oranı: ${pct(t.date_approx_share)}. Sızıntı kontrolü: ${t.leakage_check.max_train_date_lt_block_start ? "geçti" : "BAŞARISIZ"} (${t.leakage_check.n} tahmin).</p>
+   ${ev.sensitivity ? `<p class="note">${esc(ev.availability_rule || "")} Duyarlılık: ${esc(ev.sensitivity.rule)} varsayımıyla 1X2 log loss ${num(ev.sensitivity.model["1x2_logloss"], 4)} (ana sınav ${num(t.model["1x2_logloss"], 4)}).</p>` : ""}
+   ${cardTable(t.scorecard, "Tahmin türlerine göre başarı (son sınav)")}
    <h3>Kalibrasyon dönemi (${esc(c.range.join(" → "))})</h3>${tbl(c)}
    <h3>Kalibrasyon eğrisi (son sınav)</h3>
    <div class="legend"><span><i style="background:var(--h)"></i>Ev kazanır</span><span><i style="background:var(--d)"></i>Beraberlik</span><span><i style="background:var(--a)"></i>Dep. kazanır</span><span>Köşegen = mükemmel kalibrasyon</span></div>
@@ -470,8 +521,11 @@ function renderEvalLeague(L, ev) {
    <p class="note">ECE: ${Object.entries(t.calibration).map(([k, v]) => `${k === "OU2.5" ? "2,5 Ü/A" : (k === "BTTS" ? "KG" : k)} ${num(v.ece, 3)}`).join(" · ")}. 1X2 sıcaklık ölçeklemesi (T=${num(ev.temperature.T, 2)}) uygulanmadı: ${esc(ev.temperature.reason)}</p>
    <h3>Canlı model sınavı (tarihsel yeniden oynatma)</h3>
    <div class="scroll"><table class="m"><thead><tr><th>Dakika</th><th>n</th><th>Canlı model</th><th>Maç önü tahmin</th><th>Skora koşullu frekans</th></tr></thead><tbody>${lvRows}</tbody></table></div>
-   <h3>Sonuçtan önce kaydedilen tahminler</h3>
-   <p>${pr.resolved ? `${pr.resolved} maç sonuçlandı: 1X2 log loss ${num(pr["1x2_logloss"], 4)}, isabet ${pct(pr["1x2_accuracy"])}.` : `Henüz sonuçlanmış kayıtlı tahmin yok. ${pr.matches_with_prediction || 0} maç için başlama saatinden önce tahmin kaydedildi.`}</p>
+   ${prospHtml(pr)}
+   <h3>Öğrenme: şampiyon / rakip</h3>
+   <p class="note">Model her hafta en son sonuçlarla yeniden eğitilir. Haftalık sınavda, seçim tablosundaki farklı ağırlıklı en iyi aday (rakip) kalibrasyon döneminde aynı maçlarda şampiyonla karşılaştırılır; rakip ancak anlamlı biçimde daha iyiyse (blok bootstrap %90 üst sınırı &lt; 0) şampiyon olur.</p>
+   <p>${ev.challenger && ev.challenger.challenger ? `Son kontrol: rakip <code>${esc(ev.challenger.challenger)}</code>, ${ev.challenger.n} maçta ölçüt farkı ${num(ev.challenger.mean_diff, 4)} (üst sınır ${num(ev.challenger.ci90_hi, 4)}) → ${ev.challenger.promoted ? "<b>rakip şampiyon oldu</b>" : "şampiyon korundu"}.` : "Henüz rakip kontrolü yapılmadı."}
+   ${(ev.history || []).length ? `<br>Geçmiş değişiklikler: ${ev.history.map(h => `${fdt(h.at)}: ${esc(h.from)} → ${esc(h.to)}`).join(" · ")}` : ""}</p>
    <h3>Seçilen model</h3>
    <table class="m"><tbody>
     <tr><td>Zaman sönümü ξ</td><td>${hy.xi} / gün (${hy.xi ? Math.round(Math.log(2) / hy.xi) + " gün yarı ömür" : "sönüm yok"})</td></tr>
@@ -480,9 +534,18 @@ function renderEvalLeague(L, ev) {
     <tr><td>Dixon–Coles düşük skor düzeltmesi</td><td>${hy.dc ? "açık" : "kapalı"}</td></tr>
     <tr><td>Yarı yapısı</td><td>ilk yarı payı ev ${pct(L.half.phi_h)}, dep ${pct(L.half.phi_a)}</td></tr></tbody></table>
    <h3>Veri kalitesi</h3>
+   ${qualityHtml(L.freshness && L.freshness.quality)}
    <div class="scroll"><table class="m stack"><thead><tr><th>Sezon</th><th>Fikstür</th><th>Oynanan</th><th>Devre skoru</th><th>Wikipedia'dan</th><th>Çapraz kontrol</th><th>Çözülmemiş</th></tr></thead><tbody>
     ${Object.entries(q).map(([s, v]) => `<tr><td>${s}</td><td>${v.fixtures}</td><td>${v.played_total}</td><td>${v.ht_available}</td><td>${v.filled_from_wikipedia || 0}</td><td>${v.crosscheck_agree != null ? `${v.crosscheck_agree} uyumlu / ${v.crosscheck_mismatch} uyumsuz` : "—"}</td><td>${v.unresolved_past_fixtures}</td></tr>`).join("")}</tbody></table></div>`;
   drawCal(t.calibration);
+}
+function qualityHtml(q) {
+  if (!q) return "";
+  const ol = q.openligadb;
+  return `<ul class="note">${(q.issues || []).map(i => `<li>${esc(i)}</li>`).join("") || "<li>Otomatik denetimde sorun bulunmadı.</li>"}
+   ${q.missing_result_share != null ? `<li>Güncel sezonda tarihi geçmiş fikstürlerde sonucu eksik oranı: ${pct(q.missing_result_share)}</li>` : ""}
+   ${q.upcoming_time_known_share != null ? `<li>Yaklaşan maçlarda başlama saati bilinen oran: ${pct(q.upcoming_time_known_share)}</li>` : ""}
+   ${ol ? `<li>OpenLigaDB (ODbL): ${ol.times_added} saat eklendi, ${ol.times_corrected} saat düzeltildi, ${ol.dates_updated} tarih güncellendi; sonuç çapraz kontrolü ${ol.crosscheck_agree} uyumlu / ${ol.crosscheck_mismatch} uyumsuz.</li>` : ""}</ul>`;
 }
 let calObs = null;
 function drawCal(cal) {
@@ -530,7 +593,21 @@ function renderCoverage() {
   const on = cs.filter(c => c.status === "ok"), off = cs.filter(c => c.status !== "ok");
   const REG = ["tr1", "nl1", "pt1", "fr1", "fr2", "gr1", "sco1", "cz1", "ch1"];
   const scan = (S.idx.coverage_scan || []).filter(r => !REG.includes(r.code));
-  $("#v-kapsam").innerHTML = `<h2>Kapsam</h2>
+  const audit = cs.map(c => {
+    const notes = [];
+    if (c.status === "outage") notes.push(c.cached ? `Kaynak kesintisi; son sağlıklı veri (${fdt(c.last_ok_at)}) korunuyor` : "Kaynak kesintisi: " + (c.reason || ""));
+    if (c.status === "stale") notes.push(`Son sonuç ${c.stale_days} gün önce: veri eskimiş`);
+    if (c.cached && c.status !== "outage") notes.push(`Bu derlemede kaynak alınamadı; ${fdt(c.last_ok_at)} tarihli son sağlıklı tahminler gösteriliyor`);
+    if (c.missing_result_share > 0) notes.push(`Geçmiş fikstürlerde sonuç eksik: ${pct(c.missing_result_share)}`);
+    (c.quality_issues || []).forEach(i => notes.push(i));
+    (c.errors || []).forEach(i => notes.push(i));
+    return [c, notes];
+  }).filter(([, n]) => n.length);
+  $("#v-kapsam").innerHTML = `<h2>Otomatik veri denetimi</h2>
+   <p class="note">Her derlemede eksik, hatalı ve eski veri otomatik aranır: kaynak kesintisi, eskimiş sonuçlar, eksik sonuçlar, yinelenen maçlar, maç sonunu aşan devre skorları, iki kaynak arasında uyuşmayan sonuçlar ve hatalı başlama saatleri. Sorunlu veri tahmine girmez.</p>
+   ${audit.length ? `<div class="scroll"><table class="m stack"><thead><tr><th>Yarışma</th><th>Bulgu</th></tr></thead><tbody>
+    ${audit.map(([c, n]) => `<tr><td>${esc(c.country)} · ${esc(c.name)}</td><td>${n.map(esc).join("<br>")}</td></tr>`).join("")}</tbody></table></div>` : `<p>Bu derlemede sorun bulunmadı.</p>`}
+   <h2>Kapsam</h2>
    <p>Hedef, dünyadaki tüm 1. ve 2. liglerle kupalar ve millî maçlardır. Bir yarışma ancak <b>ücretsiz ve otomatik kullanıma izin veren</b> bir kaynakta güncel fikstür ve sonuç varsa, ve model o yarışmada <b>kronolojik sınavı geçerse</b> yayımlanır. Aşağıda kapsananlar ve kapsanamayanlar gerekçesiyle listelenir.</p>
    <h3>Yayında (${on.length})</h3>
    <div class="scroll"><table class="m stack"><thead><tr><th>Yarışma</th><th>Tür</th><th>21 günde analizli maç</th><th>Son sonuç</th><th>Sınav (1X2 log loss / frekans)</th></tr></thead><tbody>
@@ -556,6 +633,8 @@ function renderCoverage() {
     <li><b>OpenFootball</b> (europe, england, deutschland, espana, italy, austria, belgium, champions-league, world, south-america depoları) — CC0 1.0 kamu malı: fikstür, sonuç, devre skoru, kısmen gol dakikası; Avrupa kupaları arşivi.</li>
     <li><b>Wikipedia (İngilizce)</b> sezon sayfalarındaki sonuç matrisleri ve maç kutuları — metin CC BY-SA 4.0, maç skorları olgusal veri. Güncel sezon sonuçlarını tamamlamak ve kupa fikstürleri için kullanılır; çakışan maçlar iki kaynakta karşılaştırılır.</li>
     <li><b>martj42/international_results</b> — CC0: 1872'den bugüne millî maç sonuçları, golcüler, gol dakikaları, penaltılar.</li>
+    <li><b>martj42/womens-international-results</b> — Unlicense (kamu malı): kadın millî maç sonuçları ve golcüler.</li>
+    <li><b>OpenLigaDB</b> (openligadb.de) — ODbL 1.0: Bundesliga ve 2. Bundesliga güncel sezon kesin başlama saatleri ve sonuç çapraz kontrolü. Bu saatler (fikstür verisindeki başlama saati alanı) ODbL 1.0 lisansı altındadır; kaynak: OpenLigaDB.</li>
    </ul>
    <p class="note"><b>Kullanılmayanlar:</b> football-data.co.uk (koşulları otomatik/bot kullanımını dışlıyor), StatsBomb açık verisi (yeniden dağıtım yasağı, kayıt şartı, güncel değil), API-Football ve benzeri anahtarlı servisler (hesap ve çoğu zaman ödeme gerektirir), canlı skor siteleri (izinli değil). Kullanıcı istekleri hiçbir kaynağa gitmez; site yalnızca günlük derleme çıktısını okur.</p>
    <p class="note">Olasılıklar istatistiksel tahmindir. Bu araç bahis tavsiyesi vermez ve para işlemi yapmaz.</p>`;

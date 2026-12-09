@@ -8,18 +8,22 @@ kontrol edilir; uyuşmazlık oranı eşiği aşarsa Wikipedia o sezon için kull
 from __future__ import annotations
 
 import glob
+import json
 import re
 from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
 from . import fetch
-from .config import LEAGUES, wiki_page
+from .config import LEAGUES, STATE_DIR, wiki_page
 from .parse_openfootball import parse_file
 from .parse_wikipedia import parse_results_matrix, transcluded_tables
 from .teams import canon, display
 
 MAX_MISMATCH_RATE = 0.02
+MIN_CROSSCHECK = 10        # Wikipedia tamamlaması için iki kaynakta ortak en az sonuç (yoksa yalnız tam eşleme ile)
+DERIVE_COVERAGE = 0.95     # 0-0 maçta devre/gol listesi türetmek için sezonun diğer maçlarındaki kapsama
+MAX_MISSING_RESULTS = 0.25 # güncel sezonda geçmiş tarihli fikstürlerde sonucu eksik oranı (veri kalitesi kapısı)
 FIRST_SEASON = "2018-19"
 
 
@@ -36,7 +40,7 @@ def league_files(league: str, offline: bool = False) -> tuple[list[tuple[str, Pa
             out.append((m.group(1), Path(f)))
     meta = {"source": f"openfootball/{cfg['repo']}", "url": f"https://github.com/openfootball/{cfg['repo']}",
             "license": "CC0-1.0 (kamu malı)", "fetched_at": fetch.utcnow_iso(),
-            "source_updated_at": fetch.repo_updated_at(d)}
+            "source_updated_at": fetch.repo_updated_at(d), "source_commit": fetch.repo_commit(d)}
     return out, meta
 
 
@@ -164,7 +168,7 @@ def load_league(league: str, today: date, offline: bool = False) -> tuple[list[d
         if stale:
             try:
                 parsed, wmeta = wiki_matrix(league, season, offline)
-                report["sources"].append({k: wmeta.get(k) for k in ("source", "url", "license", "fetched_at", "source_updated_at", "page")} | {"page_update_field": parsed["update"], "season": season})
+                report["sources"].append({k: wmeta.get(k) for k in ("source", "url", "license", "fetched_at", "source_updated_at", "page", "revid")} | {"page_update_field": parsed["update"], "season": season})
                 code2key, unmapped = map_wiki_teams(parsed["teams"], teams)
                 if unmapped:
                     raise ValueError(f"eşleşmeyen Wikipedia takımları: {unmapped}")
@@ -196,6 +200,7 @@ def load_league(league: str, today: date, offline: bool = False) -> tuple[list[d
                     m["_wp"] = r
                 checked = agree + mismatch
                 rate = mismatch / checked if checked else 0.0
+                srep["crosscheck_low"] = checked < MIN_CROSSCHECK
                 srep.update({"wikipedia_update": parsed["update"], "crosscheck_agree": agree,
                              "crosscheck_mismatch": mismatch, "crosscheck_examples": mism[:5],
                              "wikipedia_results_not_in_fixture": not_in_fixture,
@@ -203,6 +208,11 @@ def load_league(league: str, today: date, offline: bool = False) -> tuple[list[d
                 if checked and rate > MAX_MISMATCH_RATE:
                     srep["wikipedia_used"] = False
                     report["errors"].append(f"{season}: Wikipedia çapraz kontrol uyuşmazlığı {rate:.1%} > eşik; kullanılmadı")
+                elif checked < MIN_CROSSCHECK and (unmapped or ambiguous or not_in_fixture):
+                    # ortak sonuç az ve eşleme eksiksiz değil: doğrulanamayan tamamlama kabul edilmez
+                    srep["wikipedia_used"] = False
+                    report["errors"].append(f"{season}: Wikipedia ile ortak sonuç {checked} < {MIN_CROSSCHECK} ve eşleme "
+                                            f"eksik ({not_in_fixture} fikstürde yok, {ambiguous} belirsiz); kullanılmadı")
                 else:
                     srep["wikipedia_used"] = True
                     fetched = date.fromisoformat((wmeta.get("fetched_at") or today.isoformat())[:10])
@@ -235,6 +245,11 @@ def load_league(league: str, today: date, offline: bool = False) -> tuple[list[d
         srep["last_result_date"] = max((m["date"] for m in played), default=None)
         report["seasons"][season] = srep
 
+    if league in ("de1", "de2"):
+        from . import openliga
+        from .config import CURRENT_SEASON
+        openliga.apply(league, CURRENT_SEASON, matches, report, offline)
+    _quality_pass(league, matches, report, today)
     team_names = {k: display(k, c.most_common(1)[0][0]) for k, c in names.items()}
     seen: Counter = Counter()
     for m in sorted(matches, key=lambda m: (m["date"], m.get("time") or "", m["home"], m["away"])):
@@ -246,7 +261,90 @@ def load_league(league: str, today: date, offline: bool = False) -> tuple[list[d
         m["id"] = base if seen[base] == 1 else f"{base}-{seen[base]}"
     ids = Counter(m["id"] for m in matches)
     dup = [k for k, v in ids.items() if v > 1]
-    if dup:
-        report["errors"].append(f"Yinelenen maç kimlikleri: {dup[:5]}")
+    if dup:  # kimlik çakışması kalmamalı; kalırsa ilk kayıt dışındakiler çıkarılır
+        report["errors"].append(f"Yinelenen maç kimlikleri çıkarıldı: {dup[:5]}")
+        keep, seen_id = [], set()
+        for m in matches:
+            if m["id"] not in seen_id:
+                keep.append(m)
+                seen_id.add(m["id"])
+        matches[:] = keep
     matches.sort(key=lambda m: (m["date"], m["time"] or "", m["id"]))
     return matches, report
+
+
+def _season_end(season: str) -> str:
+    return f"{int(season[:4]) + 1}-07-01"
+
+
+def _quality_pass(league: str, matches: list[dict], report: dict, today: date) -> None:
+    """Otomatik veri denetimi: yinelenen maç, devre > maç sonu, türetilmiş devre/gol listesi kapsamı,
+    sonucun sisteme ulaşma (kullanılabilirlik) zamanı, eksik sonuç oranı."""
+    q = report.setdefault("quality", {"issues": []})
+    # 1) aynı sezon + tarih + eşleşme iki kez: ikincisi çıkarılır (bölünmüş liglerde farklı tarihli tekrarlar meşrudur)
+    seen, keep, dups = set(), [], 0
+    for m in matches:
+        k = (m["season"], m["date"], m["home"], m["away"])
+        if k in seen:
+            dups += 1
+            continue
+        seen.add(k)
+        keep.append(m)
+    matches[:] = keep
+    if dups:
+        q["issues"].append(f"{dups} yinelenen maç satırı çıkarıldı")
+    # 2) devre skoru maç sonunu aşamaz
+    bad_ht = 0
+    for m in matches:
+        if m["hg"] is not None and m.get("hthg") is not None and (m["hthg"] > m["hg"] or m["htag"] > m["ag"]):
+            m["hthg"] = m["htag"] = None
+            m["goals"] = None
+            bad_ht += 1
+    if bad_ht:
+        q["issues"].append(f"{bad_ht} maçta devre skoru maç sonunu aşıyordu; devre verisi kullanılmadı")
+    # 3) 0-0 maçlar için türetilmiş devre skoru / boş gol listesi yalnızca sezonun diğer maçlarında
+    #    kapsama tamsa tutulur (aksi halde golsüz maçlar yarı ve dakika eğitiminde fazla temsil edilir)
+    for season in sorted({m["season"] for m in matches}):
+        pl = [m for m in matches if m["season"] == season and m["hg"] is not None and (m["hg"] + m["ag"]) > 0]
+        if not pl:
+            continue
+        ht_cov = sum(m.get("hthg") is not None for m in pl) / len(pl)
+        g_cov = sum(m.get("goals") is not None for m in pl) / len(pl)
+        dropped = 0
+        for m in matches:
+            if m["season"] == season and m["hg"] == 0 and m["ag"] == 0 and m.get("source") == "openfootball":
+                if ht_cov < DERIVE_COVERAGE and m.get("hthg") is not None:
+                    m["hthg"] = m["htag"] = None
+                    dropped += 1
+                if g_cov < DERIVE_COVERAGE and m.get("goals") == []:
+                    m["goals"] = None
+        report["seasons"].setdefault(season, {})["ht_coverage_nonzero"] = round(ht_cov, 3)
+        report["seasons"][season]["goal_minute_coverage_nonzero"] = round(g_cov, 3)
+        if dropped:
+            report["seasons"][season]["derived_ht_dropped"] = dropped
+    # 4) kullanılabilirlik: tarihi yaklaşık (Wikipedia) sonuçlar, geçmiş sınavda ancak sistemin sonucu ilk
+    #    gördüğü günden ya da sezon sonundan (hangisi önceyse) sonra eğitime girer
+    fs_path = STATE_DIR / f"first_seen_{league}.json"
+    fs = json.loads(fs_path.read_text(encoding="utf-8")) if fs_path.exists() else {}
+    for m in matches:
+        if m["hg"] is None or not m.get("date_approx"):
+            continue
+        seen_at = None
+        base = f"{league}-{m['season']}-{m['home']}-{m['away']}".replace(" ", "_")
+        for key in (base, base + "-2", base + "-3"):
+            if key in fs and fs[key].get("score") == f"{m['hg']}-{m['ag']}":
+                seen_at = fs[key]["seen"][:10]
+                break
+        seen_next = (date.fromisoformat(seen_at) + timedelta(days=1)).isoformat() if seen_at else (today + timedelta(days=1)).isoformat()
+        m["avail"] = max(m["date"], min(_season_end(m["season"]), seen_next))
+    # 5) güncel sezonda tarihi geçmiş fikstürlerde sonucu eksik oranı
+    cur = max((m["season"] for m in matches), default=None)
+    past = [m for m in matches if m["season"] == cur and date.fromisoformat(m["date"]) < today - timedelta(days=2)]
+    miss = sum(1 for m in past if m["hg"] is None)
+    q["missing_result_share"] = round(miss / len(past), 3) if past else None
+    q["missing_results"] = miss
+    if past and miss / len(past) > MAX_MISSING_RESULTS:
+        q["issues"].append(f"güncel sezonda tarihi geçmiş {len(past)} fikstürün {miss} tanesinde sonuç yok")
+    # 6) saat bilgisi
+    up = [m for m in matches if m["season"] == cur and m["hg"] is None and date.fromisoformat(m["date"]) >= today]
+    q["upcoming_time_known_share"] = round(sum(bool(m.get("time")) for m in up) / len(up), 3) if up else None

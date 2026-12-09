@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — İspanya Segunda División
 
-Üretim: 2026-12-09T20:21:14Z · Model: `xi=0.001,ridge=20.0,new=0,dc=0,alpha=0.25`
+Üretim: 2026-12-09T21:05:24Z · Model: `xi=0.001,ridge=20.0,new=0,dc=0,alpha=0.25`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 
@@ -21,25 +21,25 @@ Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 462}
 
 | Model | 1X2 LL | 1X2 Brier | RPS | İsabet | 2,5 Ü/A LL | KG LL | Skor LL | İY 1X2 LL | İY/MS LL |
 |---|---|---|---|---|---|---|---|---|---|
-| Seçilen model | 1.0566 | 0.6367 | 0.2247 | 0.4589 | 0.6936 | 0.6889 | 2.8967 | 1.0813 | 1.9336 |
-| Yalnız Poisson güçleri | 1.0596 | 0.6388 | 0.2258 | 0.4545 | 0.6932 | 0.6872 | 2.8981 | 1.0819 | 1.9347 |
-| Elo (sıralı lojit) | 1.0563 | 0.6354 | 0.2229 | 0.4697 | 0.7047 | 0.6978 | 2.9897 | — | — |
-| Lig frekansı | 1.0777 | 0.6509 | 0.2311 | 0.4481 | 0.7047 | 0.6978 | 2.9897 | 1.078 | 1.9439 |
+| Seçilen model | 1.0659 | 0.643 | 0.2281 | 0.4437 | 0.6955 | 0.6887 | 2.9126 | 1.1232 | 1.9607 |
+| Yalnız Poisson güçleri | 1.0676 | 0.6443 | 0.2288 | 0.4459 | 0.6946 | 0.687 | 2.9116 | 1.1234 | 1.9606 |
+| Elo (sıralı lojit) | 1.072 | 0.6457 | 0.2278 | 0.4481 | 0.7047 | 0.6978 | 2.9897 | — | — |
+| Lig frekansı | 1.0777 | 0.6509 | 0.2311 | 0.4481 | 0.7047 | 0.6978 | 2.9897 | 1.1179 | 1.9808 |
 
-Kalibrasyon (ECE): H 0.0339, D 0.0283, A 0.0367, OU2.5 0.0674, BTTS 0.0675
+Kalibrasyon (ECE): H 0.0194, D 0.0347, A 0.036, OU2.5 0.0645, BTTS 0.0642
 Tarihi yaklaşık (Wikipedia'dan tamamlanan) maç oranı: 0.716
 Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 462}
 
 ## Kalibrasyon düzeltmesi
 
-1X2 sıcaklık ölçekleme T=1.3: kalibrasyon dönemi 1.0389 → 1.0357; son sınavda 1.0566 → 1.0597. Uygulanmadı: Kazanç küçük ve sıcaklık ölçekleme ortak skor dağılımından türetilen pazarlar arasındaki tutarlılığı bozar.
+1X2 sıcaklık ölçekleme T=1.3: kalibrasyon dönemi 1.0389 → 1.0357; son sınavda 1.0659 → 1.0712. Uygulanmadı: Kazanç küçük ve sıcaklık ölçekleme ortak skor dağılımından türetilen pazarlar arasındaki tutarlılığı bozar.
 
 ## Canlı (tarihsel yeniden oynatma) sınavı
 
 Dakika t'deki skorla maç sonucu (1X2) log loss. 'prematch' = maç önü tahmini değiştirmeden; 'naive' = skor durumuna koşullu lig frekansı.
 
 **calib**: t=0: model 1.0413 / maç önü 1.0413 / naif 1.0664 (n=453); t=45: model 0.8667 / maç önü 1.0413 / naif 0.8955 (n=453)
-**test**: t=0: model 1.0815 / maç önü 1.0815 / naif 1.0886 (n=131); t=45: model 0.859 / maç önü 1.0815 / naif 0.8664 (n=131)
+**test**: t=0: model 1.0541 / maç önü 1.0541 / naif 1.0683 (n=115); t=45: model 0.8454 / maç önü 1.0541 / naif 0.8634 (n=115)
 
 **Güncel sezon (gol dakikalı maçlar)**: 
 

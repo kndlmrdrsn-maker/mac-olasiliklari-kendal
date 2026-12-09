@@ -39,8 +39,10 @@ def timing_shares(matches) -> dict | None:
     return {"shares": [round(float(x), 5) for x in sh], "matches": n, "goals": int(c.sum())}
 
 
-def extras(lh: float, la: float, half: dict, ft: np.ndarray, timing: list | None = None,
+def extras(lh: float, la: float, half: dict, J: dict, timing: list | None = None,
            pen_share: float | None = None) -> dict:
+    """J = model.joint() çıktısı. Yarı olayları ve ilk gol aynı (gerekirse τ ağırlıklı) yol ölçüsünden gelir."""
+    ft = J["ft"]
     n0, n1 = ft.shape
     X, Y = np.arange(n0)[:, None], np.arange(n1)[None, :]
     T, D = X + Y, X - Y
@@ -54,37 +56,17 @@ def extras(lh: float, la: float, half: dict, ft: np.ndarray, timing: list | None
     out["clean_sheet"] = {"H": _r(ft[:, 0].sum()), "A": _r(ft[0, :].sum())}
     out["win_to_nil"] = {"H": _r(ft[1:, 0].sum()), "A": _r(ft[0, 1:].sum())}
     out["odd_even"] = {"odd": _r(ft[T % 2 == 1].sum()), "even": _r(ft[T % 2 == 0].sum())}
-    fg = next_goal(lh, la, half, 1.0, 1.0)
+    fg = next_goal(lh, la, half, 1.0, 1.0, dc=J.get("dc"))
     out["first_goal"] = {"H": _r(fg["H"]), "A": _r(fg["A"]), "none": _r(fg["none"])}
-    # yarılar
-    P1 = half_matrix(lh * half["phi_h"], la * half["phi_a"])
-    P2 = [half_matrix(lh * (1 - half["phi_h"]) * half["k_h"][s], la * (1 - half["phi_a"]) * half["k_a"][s]) for s in range(3)]
-    a2, b2 = np.arange(P2[0].shape[0])[:, None], np.arange(P2[0].shape[1])[None, :]
-    h2_goal = [1 - P2[s][0, 0] for s in range(3)]
-    h2_home = [1 - P2[s][0, :].sum() for s in range(3)]
-    h2_away = [1 - P2[s][:, 0].sum() for s in range(3)]
-    h2_hwin = [P2[s][a2 > b2].sum() for s in range(3)]
-    h2_awin = [P2[s][a2 < b2].sum() for s in range(3)]
-    both = hb = ab = hwb = awb = 0.0
-    pst = np.zeros(3)
-    for a in range(P1.shape[0]):
-        for b in range(P1.shape[1]):
-            p = P1[a, b]
-            s = _state(a - b)
-            pst[s] += p
-            if a + b > 0:
-                both += p * h2_goal[s]
-            if a > 0:
-                hb += p * h2_home[s]
-            if b > 0:
-                ab += p * h2_away[s]
-            if a > b:
-                hwb += p * h2_hwin[s]
-            if b > a:
-                awb += p * h2_awin[s]
-    out["halves"] = {"goal_both": _r(both), "home_scores_both": _r(hb), "away_scores_both": _r(ab),
-                     "home_wins_both": _r(hwb), "away_wins_both": _r(awb)}
+    out["halves"] = {k: _r(v) for k, v in J["halves"].items()}
     if timing:
+        # dilim olasılıkları Poisson yol ölçüsünden; τ≠1 ise 'ilk gol şu dakikaya kadar' eğrisi son değeri
+        # ortak dağılımdaki 1−P(0-0) olacak biçimde ölçeklenir (yaklaşık; yalnızca düşük skor düzeltmesi açık liglerde)
+        P1 = half_matrix(lh * half["phi_h"], la * half["phi_a"])
+        pst = np.zeros(3)
+        for a in range(P1.shape[0]):
+            for b in range(P1.shape[1]):
+                pst[_state(a - b)] += P1[a, b]
         t1 = lh * half["phi_h"] + la * half["phi_a"]
         t2 = [lh * (1 - half["phi_h"]) * half["k_h"][s] + la * (1 - half["phi_a"]) * half["k_a"][s] for s in range(3)]
         pb = [1 - np.exp(-t1 * timing[k]) for k in range(3)]
@@ -93,6 +75,8 @@ def extras(lh: float, la: float, half: dict, ft: np.ndarray, timing: list | None
         for k in range(6):  # ilk golün k. dilimin sonuna kadar gelmiş olması (ilk yarı golsüzse durum = eşit)
             nog *= np.exp(-(t1 if k < 3 else t2[1]) * timing[k])
             cum.append(1 - nog)
+        sc = (1 - ft[0, 0]) / cum[-1] if cum[-1] > 0 else 1.0
+        cum = [min(1.0, c * sc) for c in cum]
         out["timing"] = {"buckets": BUCKETS, "goal_in": [_r(x) for x in pb], "first_goal_by": [_r(x) for x in cum]}
     if pen_share:
         out["penalty_goal"] = _r(1 - np.exp(-pen_share * (lh + la)))

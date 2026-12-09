@@ -155,3 +155,69 @@ kronolojik sınavı geçerse yayımlanır. Kapsanamayanlar sitede "Kapsam" sekme
   bağlı değil. Kendiliğinden güncellenmez.
 - **GitHub Pages + Actions** (`.github/workflows/update.yml`): günlük otomatik güncelleme ve yayın. Açık
   depoda ücretsizdir. Kurulum için bir GitHub hesabı ve depo gerekir (README'deki adımlar).
+
+## 9. v3: bağımsız teknik denetim düzeltmeleri ve yeni bileşenler
+
+**Tek olasılık sözleşmesi.** Dixon–Coles düzeltmesi artık yarı yolları üzerinde maç sonu skoruna bağlı τ ile
+yeniden ağırlıklandırma olarak uygulanır (`model.joint`, `engine.js joint`). Maç sonu, ilk yarı, İY/MS, ikinci yarı,
+yarı karşılaştırması ve "iki yarıda" olayları aynı ölçüden türetilir; canlı hesap aynı τ'yu kullanır. 0. dakika ve 0-0'da
+canlı sonuç maç önü tahminiyle birebir aynıdır; "başka gol olmaz" = P(maç sonu = mevcut skor). ρ, tahminde
+kullanılan harmanlanmış λ'larla tahmin edilir ve her maç için τ > 0 kalacak aralığa kırpılır.
+Testler: `test_live_minute_zero_equals_prematch`, DC açık/kapalı Python↔JS eşdeğerliği.
+
+**Bilgi zamanı.** Wikipedia'dan tamamlanan (tarihi yaklaşık) sonuçlar, sınavda ancak sistemin ilk gördüğü günden
+(`data/state/first_seen_*.json`) ya da sezon sonundan (hangisi önceyse) sonra eğitime girer (`model.known_before`).
+Eski varsayım duyarlılık sınavı olarak ayrıca raporlanır. tr1'de (test maçlarının %69'u tarihi yaklaşık) 1X2 log loss
+ana sınavda 0,987, eski iyimser varsayımla 0,983: önceki rakamlar hafif iyimserdi, model yine de frekansı (1,077) geçer.
+
+**Yeniden oynatma ve canlı.** Sınav kayıtları o haftanın yarı parametrelerini ve ρ'yu taşır; yeniden oynatma bunları
+kullanır. Yarıların uzatma süresi gol dakikası bilinen maçlardan ölçülür (uzatma golü / normal sürede dakika başına gol);
+90. dakikada kalan süre artık sıfır değildir. Tarihsel canlı sınav gol listesi boş (golsüz) maçları da içerir.
+
+**Kayıt alanları.** `kickoff_utc` yalnızca gerçek saat bilindiğinde doludur; kayıt sınırı `log_guard_utc` ayrı
+tutulur. `predicted_at` veri alımı ve model eğitimi bittikten sonraki zamandır. Veri imzası bütün maçların
+tarih/saat/durum/skor/kaynak alanlarını, kaynak sürümünü (OpenFootball commit SHA, Wikipedia revid) ve eğitim
+kesitini içerir. İleriye dönük puanlama 1X2, 1,5/2,5/3,5 Ü/A, KG ve İY sonucunu kapsar.
+
+**Veri denetimi.** Her derlemede: aynı gün yinelenen maç satırları çıkarılır; maç sonunu aşan devre skoru kullanılmaz;
+0-0 maçlar için türetilen devre skoru/boş gol listesi yalnızca sezonun diğer maçlarında kapsam ≥ %95 ise tutulur
+(aksi halde yarı modeli golsüz maçlara kayardı); Wikipedia tamamlaması, iki kaynakta ortak sonuç az ve eşleme
+eksiksiz değilse kabul edilmez; güncel sezonda eksik sonuç oranı ve saat bilinme oranı raporlanır. Bulgular sitede
+"Kapsam ve kaynaklar → Otomatik veri denetimi" bölümündedir. Optimizasyon yakınsamazsa model yayımlanmaz.
+
+**Kesinti.** Bir ligin kaynağı alınamazsa son sağlıklı çıktısı en çok 3 gün korunur (geçmiş fikstürler çıkarılır,
+kesinti notu gösterilir); bütün yarışmalar kesintideyse derleme hata ile biter ve Pages yayımlanmaz.
+
+**İş akışı güvenliği.** Elle tetikleme kipi seçim listesidir ve kabuğa ortam değişkeniyle geçer; izinler görev
+bazındadır; dışarıdan gelen commit'lerle yarışta yeniden temellendirip 3 kez dener.
+
+**Öğrenme (şampiyon/rakip).** Model her derlemede en yeni sonuçlarla yeniden eğitilir. Haftalık sınavda seçim
+tablosundaki farklı harmanlı (α) en iyi aday, kalibrasyon döneminde aynı maçlarda şampiyonla karşılaştırılır;
+ortalama ölçüt farkı < −0,005 ve haftalık blok bootstrap %90 üst sınırı < 0 ise şampiyon olur (son sınav dönemi
+seçimde kullanılmaz). Değişiklikler `models/<lig>.json` içinde `history` olarak saklanır.
+
+**Başarı karnesi.** `engine/scorecard.py`, sınav kayıtlarındaki λ/yarı/ρ değerlerinden bütün pazarları yeniden
+hesaplar ve 13 tahmin türü için doğru/yanlış, başarı %, log loss (aynı türde lig frekansıyla), Brier, ECE, güven
+bantları ve haftalık blok bootstrap %90 aralığı üretir; lig ve tür bazında sitede gösterilir.
+
+**Futbol Veri Motoru** (`veri_motoru/`). İzinli kaynaklara sınırlı, anahtarsız HTTP erişimi ve ayrıştırıcılar.
+Ana motorda kullanım: OpenLigaDB'den (ODbL 1.0, atıf: openligadb.de) Bundesliga ve 2. Bundesliga güncel sezon kesin
+başlama saatleri ve sonuç çapraz kontrolü (skor bu kaynaktan eğitime yazılmaz). İlk derlemede 189 saat eklendi,
+OpenFootball'daki 24 hatalı 2. Bundesliga saati düzeltildi, 234 sonuçta uyuşmazlık yok. Kadın millî maçları
+(martj42/womens-international-results, Unlicense) ayrı yarışma olarak eklendi.
+
+**Kupon oluşturucu** (`site/kupon/`). Site verisinden (`fixtures.json` + yarışma dosyaları) beslenir; örnek veri
+kaldırıldı. İzinli oran kaynağı olmadığı için gerçek bahis oranı gösterilmez; kuponun model olasılığı (ayrı maçlar
+bağımsız kabul edilerek çarpım) ve adil oranı gösterilir. Yüksek olasılık kuponu %60–90 aralığından seçer (%90 üstü
+olaylar kupona bilgi katmaz).
+
+**Oran örüntüsü analizi** (`site/oran/`). Ana motordan bağımsız; kullanıcının kendi CSV dosyası tarayıcıda işlenir.
+Marjı ayıklanmış piyasa olasılığı, açılış→kapanış hareketi, favori/beraberlik/2,5 Ü/A bantları ve olasılık
+kombinasyonları için gerçekleşme sıklığı, Wilson aralığı, varsayımsal getiri; geçerlilik kronolojik keşif (%70) /
+doğrulama (%30) ayrımı ve Benjamini–Hochberg (q = 0,10) ile sınanır. Sentetik testlerde yerleştirilmiş örüntüyü
+bulur ve adil oranlı rastgele veride sahte örüntü üretmez. Gerçek oran verisiyle sınanamamıştır: izinli otomatik
+oran kaynağı yoktur.
+
+**Yapılamayanlar.** Kadro, sakatlık, ceza, haber, korner, kart, şut, faul, ofsayt, xG, taktik ve oran verisi için
+izinli, ücretsiz ve güncel kaynak bulunamadı; bu nedenle bu veriler modele girmez ve kadro açıklandığında tahmin
+güncelleme yapılamaz. Canlı bahis ve otomatik canlı veri kapsam dışıdır.

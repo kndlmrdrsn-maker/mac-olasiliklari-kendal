@@ -17,7 +17,7 @@ import numpy as np
 from .baselines import Climatology, Elo
 from .markets import from_joint
 from .metrics import brier_multi, logloss, reliability, rps
-from .model import Hyper, _state, fit, joint, newcomer_flags
+from .model import Hyper, _state, fit, joint, known_before, live_state, newcomer_flags, stoppage_estimate
 
 PERIODS = {
     "select": ("2023-07-01", "2024-07-01"),
@@ -35,7 +35,7 @@ def _y(hg, ag) -> int:
 def predict_one(fm, m, flags, h: Hyper):
     lh, la = fm.rates(m["home"], m["away"], flags.get((m["season"], m["home"]), False),
                       flags.get((m["season"], m["away"]), False), alpha=h.alpha)
-    J = joint(lh, la, fm.half_for(h.alpha), fm.rho if h.dc else 0.0)
+    J = joint(lh, la, fm.half_for(h.alpha), fm.rho_for(h.alpha) if h.dc else 0.0)
     return lh, la, J
 
 
@@ -56,12 +56,14 @@ def walk_forward(matches, start: str, end: str | None, hypers: list[Hyper], refi
         i += len(block)
         for (xi, ridge, new, win), hs in fit_groups.items():
             fm = fit(matches, cutoff, Hyper(xi=xi, ridge=ridge, newcomer=new, window_days=win), flags)
-            train_max = max(m["date"] for m in matches if m["hg"] is not None and m["date"] < cutoff.isoformat())
+            train_max = max(m["date"] for m in matches if known_before(m, cutoff))
             assert train_max < block[0]["date"], "Veri sızıntısı: eğitim verisi tahmin anını geçiyor"
             for h in hs:
                 for m in block:
                     lh, la, J = predict_one(fm, m, flags, h)
-                    out[h.key()].append(_record(m, lh, la, J, cutoff, train_max))
+                    rec = _record(m, lh, la, J, cutoff, train_max)
+                    rec["half"], rec["rho"] = _half_round(fm.half_for(h.alpha)), round(fm.rho_for(h.alpha) if h.dc else 0.0, 4)
+                    out[h.key()].append(rec)
     return out
 
 
@@ -123,7 +125,7 @@ def baseline_records(matches, start, end) -> dict:
         cutoff = date.fromisoformat(test[i]["date"])
         block = [m for m in test[i:] if date.fromisoformat(m["date"]) < cutoff + timedelta(days=7)]
         i += len(block)
-        past = [m for m in matches if m["hg"] is not None and date.fromisoformat(m["date"]) < cutoff]
+        past = [m for m in matches if known_before(m, cutoff)]
         elo = Elo()
         pre = elo.run(past)
         tr = [m for m in past if m["id"] in pre]
@@ -201,18 +203,20 @@ def live_eval(matches, hyper: Hyper, start: str, end: str | None, minutes=(0, 15
         cutoff = date.fromisoformat(m["date"])
         wk = cutoff - timedelta(days=cutoff.weekday())
         if wk not in cache:
-            cache[wk] = fit(matches, wk, hyper, flags) if wk > s else fit(matches, s, hyper, flags)
-        fm = cache[wk]
+            c = wk if wk > s else s
+            cache[wk] = (fit(matches, c, hyper, flags), stoppage_estimate(matches, c))
+        fm, stop = cache[wk]
+        rho = fm.rho if hyper.dc else 0.0
         lh, la = fm.rates(m["home"], m["away"], flags.get((m["season"], m["home"]), False), flags.get((m["season"], m["away"]), False))
         y = _y(m["hg"], m["ag"])
-        pre = joint(lh, la, fm.half, fm.rho if hyper.dc else 0.0)
+        pre = joint(lh, la, fm.half, rho)
         pp = _p1x2(pre["ft"])
         for t in minutes:
-            if t not in (0, 45) and not m.get("goals"):
+            if t not in (0, 45) and m.get("goals") is None:  # [] = golsüz maç, dakika bilgisi tam
                 continue
             if t == 45:
-                cur, ht_score = (m["hthg"], m["htag"]), (m["hthg"], m["htag"])
-                J = joint(lh, la, fm.half, ht_rem=0.0, h2_rem=1.0, cur=cur, ht_score=ht_score)
+                cur = (m["hthg"], m["htag"])
+                J = joint(lh, la, fm.half, rho, ht_rem=0.0, h2_rem=1.0, cur=cur, ht_score=cur)
             elif t == 0:
                 cur = (0, 0)
                 J = pre
@@ -220,11 +224,8 @@ def live_eval(matches, hyper: Hyper, start: str, end: str | None, minutes=(0, 15
                 g = m["goals"]
                 cur = (sum(1 for x in g if x["team"] == "H" and _gm(x) <= t),
                        sum(1 for x in g if x["team"] == "A" and _gm(x) <= t))
-                if t < 45:
-                    J = joint(lh, la, fm.half, ht_rem=(45 - t) / 45, h2_rem=1.0, cur=cur)
-                else:
-                    J = joint(lh, la, fm.half, ht_rem=0.0, h2_rem=(90 - t) / 45, cur=cur,
-                              ht_score=(m["hthg"], m["htag"]))
+                st = live_state(t, cur, (m["hthg"], m["htag"]) if t > 45 else None, stop)
+                J = joint(lh, la, fm.half, rho, ht_rem=st["ht_rem"], h2_rem=st["h2_rem"], cur=cur, ht_score=st["ht_score"])
             pm = _p1x2(J["ft"])
             res[t]["model"].append(pm[y])
             res[t]["prematch"].append(pp[y])
@@ -237,10 +238,15 @@ def live_eval(matches, hyper: Hyper, start: str, end: str | None, minutes=(0, 15
 
 def _gm(g) -> float:
     """Gol dakikası: 45+x ilk yarıya, 90+x maç sonuna sayılır."""
-    return float(g["min"]) if g["min"] <= 90 else 90.0
+    return float(g["min"]) + (0.5 if g.get("extra") else 0.0)  # 45+x ilk yarı, 90+x maç sonu (t ≤ 90 için hariç)
 
 
 def _p1x2(ft):
     n0, n1 = ft.shape
     D = np.arange(n0)[:, None] - np.arange(n1)[None, :]
     return np.array([ft[D > 0].sum(), ft[D == 0].sum(), ft[D < 0].sum()])
+
+
+def _half_round(h: dict) -> dict:
+    return {k: (round(v, 4) if isinstance(v, float) else [round(x, 4) for x in v] if isinstance(v, list) else v)
+            for k, v in h.items()}

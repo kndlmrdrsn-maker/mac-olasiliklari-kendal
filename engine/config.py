@@ -32,6 +32,7 @@ REPOS = {
     "south-america": "https://github.com/openfootball/south-america.git",
     "champions-league": "https://github.com/openfootball/champions-league.git",
     "intl_results": "https://github.com/martj42/international_results.git",
+    "intl_women": "https://github.com/martj42/womens-international-results.git",
 }
 REPO_LICENSE = {k: "CC0-1.0 (kamu malı)" for k in REPOS}
 

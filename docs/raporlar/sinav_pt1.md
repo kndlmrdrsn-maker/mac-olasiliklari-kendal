@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — Portekiz Primeira Liga
 
-Üretim: 2026-12-09T20:23:12Z · Model: `xi=0.002,ridge=2.0,new=0,dc=0,alpha=0.25`
+Üretim: 2026-12-09T21:09:07Z · Model: `xi=0.002,ridge=2.0,new=0,dc=0,alpha=0.25`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 
@@ -21,26 +21,26 @@ Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 306}
 
 | Model | 1X2 LL | 1X2 Brier | RPS | İsabet | 2,5 Ü/A LL | KG LL | Skor LL | İY 1X2 LL | İY/MS LL |
 |---|---|---|---|---|---|---|---|---|---|
-| Seçilen model | 0.9249 | 0.5468 | 0.181 | 0.5697 | 0.6779 | 0.6907 | 2.8029 | 0.9689 | 1.7824 |
-| Yalnız Poisson güçleri | 0.9237 | 0.546 | 0.1808 | 0.565 | 0.6798 | 0.692 | 2.8052 | 0.9682 | 1.7799 |
-| Elo (sıralı lojit) | 0.9329 | 0.5517 | 0.1826 | 0.565 | 0.6903 | 0.6941 | 3.0507 | — | — |
-| Lig frekansı | 1.08 | 0.6544 | 0.2327 | 0.4137 | 0.6903 | 0.6941 | 3.0507 | 1.0755 | 1.9508 |
+| Seçilen model | 0.9246 | 0.5465 | 0.1809 | 0.565 | 0.6777 | 0.6895 | 2.8016 | 0.9706 | 1.7819 |
+| Yalnız Poisson güçleri | 0.9236 | 0.5458 | 0.1807 | 0.565 | 0.6795 | 0.6906 | 2.8035 | 0.9699 | 1.7794 |
+| Elo (sıralı lojit) | 0.9316 | 0.5506 | 0.1821 | 0.5626 | 0.6903 | 0.6941 | 3.0507 | — | — |
+| Lig frekansı | 1.08 | 0.6544 | 0.2327 | 0.4137 | 0.6903 | 0.6941 | 3.0507 | 1.0775 | 1.9505 |
 
-Kalibrasyon (ECE): H 0.0644, D 0.0287, A 0.0593, OU2.5 0.0487, BTTS 0.0134
+Kalibrasyon (ECE): H 0.0657, D 0.0304, A 0.0562, OU2.5 0.0477, BTTS 0.0206
 Tarihi yaklaşık (Wikipedia'dan tamamlanan) maç oranı: 0.13
 Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 423}
 
 ## Kalibrasyon düzeltmesi
 
-1X2 sıcaklık ölçekleme T=1.08: kalibrasyon dönemi 0.9471 → 0.9465; son sınavda 0.9249 → 0.924. Uygulanmadı: Kazanç küçük ve sıcaklık ölçekleme ortak skor dağılımından türetilen pazarlar arasındaki tutarlılığı bozar.
+1X2 sıcaklık ölçekleme T=1.08: kalibrasyon dönemi 0.9471 → 0.9465; son sınavda 0.9246 → 0.9237. Uygulanmadı: Kazanç küçük ve sıcaklık ölçekleme ortak skor dağılımından türetilen pazarlar arasındaki tutarlılığı bozar.
 
 ## Canlı (tarihsel yeniden oynatma) sınavı
 
 Dakika t'deki skorla maç sonucu (1X2) log loss. 'prematch' = maç önü tahmini değiştirmeden; 'naive' = skor durumuna koşullu lig frekansı.
 
 **calib**: t=0: model 0.9473 / maç önü 0.9473 / naif 1.0814 (n=306); t=45: model 0.7923 / maç önü 0.9473 / naif 0.8649 (n=306)
-**test**: t=0: model 0.93 / maç önü 0.93 / naif 1.0847 (n=368); t=45: model 0.7892 / maç önü 0.93 / naif 0.8754 (n=368)
+**test**: t=0: model 0.9256 / maç önü 0.9256 / naif 1.0814 (n=364); t=45: model 0.7866 / maç önü 0.9256 / naif 0.8731 (n=364)
 
-**Güncel sezon (gol dakikalı maçlar)**: t=0: model 0.9615 / maç önü 0.9615 (n=62); t=45: model 0.7831 / maç önü 0.9615 (n=62)
+**Güncel sezon (gol dakikalı maçlar)**: t=0: model 0.9362 / maç önü 0.9362 (n=58); t=45: model 0.7668 / maç önü 0.9362 (n=58)
 
 Not: Gerçek canlı veri gecikmesi bu sınavda ölçülmez; olay zamanları sonradan kaydedilmiş veriden gelir.

@@ -12,6 +12,7 @@ dakikaları, golcüler ve penaltı bilgisi.
 from __future__ import annotations
 
 import csv
+import os
 from collections import Counter, defaultdict
 from datetime import date, timedelta
 
@@ -42,14 +43,18 @@ def k_of(tournament: str) -> float:
     return 30.0
 
 
-def load(offline: bool = False):
-    d = fetch.sync_repo("intl_results", offline=offline)
-    meta = {"source": "martj42/international_results", "url": "https://github.com/martj42/international_results",
-            "license": "CC0-1.0 (kamu malı)", "fetched_at": fetch.utcnow_iso(), "source_updated_at": fetch.repo_updated_at(d)}
+def load(offline: bool = False, women: bool = False):
+    repo, name = ("intl_women", "martj42/womens-international-results") if women else ("intl_results", "martj42/international_results")
+    d = fetch.sync_repo(repo, offline=offline)
+    meta = {"source": name, "url": f"https://github.com/{name}",
+            "license": "Unlicense (kamu malı)" if women else "CC0-1.0 (kamu malı)", "fetched_at": fetch.utcnow_iso(),
+            "source_updated_at": fetch.repo_updated_at(d), "source_commit": fetch.repo_commit(d)}
+    pre = "intlw" if women else "intl"
     with open(d / "results.csv", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     goals = defaultdict(list)
-    with open(d / "goalscorers.csv", encoding="utf-8") as f:
+    gpath = d / "goalscorers.csv"
+    with open(gpath, encoding="utf-8") if gpath.exists() else open(os.devnull) as f:
         for g in csv.DictReader(f):
             goals[(g["date"], g["home_team"], g["away_team"])].append(g)
     matches = []
@@ -57,7 +62,7 @@ def load(offline: bool = False):
         if r["date"] < START:
             continue
         played = r["home_score"] not in ("", "NA") and r["away_score"] not in ("", "NA")
-        m = {"id": f"intl-{r['date']}-{r['home_team']}-{r['away_team']}".replace(" ", "_"),
+        m = {"id": f"{pre}-{r['date']}-{r['home_team']}-{r['away_team']}".replace(" ", "_"),
              "date": r["date"], "season": r["date"][:4], "home": r["home_team"], "away": r["away_team"],
              "home_name": r["home_team"], "away_name": r["away_team"], "tournament": r["tournament"],
              "neutral": r["neutral"].upper() == "TRUE", "city": r["city"], "venue_country": r["country"],
@@ -146,6 +151,7 @@ def backtest(played, start: str, end: str | None):
         J = joint(lh, la, gm.half)
         r = _record(m, lh, la, J, cut, max(x["date"] for x in played if x["date"] < cut.isoformat()))
         r["friendly"] = m["tournament"] == "Friendly"
+        r["half"], r["rho"] = gm.half, 0.0
         recs.append(r)
         if m["goals"] is not None and gm.pen_share:
             pen_rows.append((1 - np.exp(-gm.pen_share * (lh + la)), m["pens"] > 0))

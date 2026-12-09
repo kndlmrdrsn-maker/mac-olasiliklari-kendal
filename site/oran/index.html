@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Oran Örüntüsü Analizi</title>
+  <link rel="stylesheet" href="oran.css?v=2">
+  <script src="oran-core.js?v=2" defer></script>
+  <script src="oran.js?v=2" defer></script>
+</head>
+<body>
+<main class="oran" id="oran">
+  <header>
+    <p class="back"><a href="../">← Maç Olasılıkları</a></p>
+    <h1>Oran Örüntüsü Analizi</h1>
+    <p class="lead">Geçmiş maçların açılış/kapanış oranlarında tekrar eden örüntüleri bulur ve bunların sonraki
+      dönemde de tutup tutmadığını sınar. Ana tahmin motorundan bağımsızdır.</p>
+  </header>
+
+  <section class="card">
+    <h2>1. Geçmiş oran dosyasını seçin</h2>
+    <p>Ücretsiz ve izinli bir oran kaynağı otomatik olarak alınamadığı için analiz, sizin kendi bilgisayarınızdaki
+      CSV dosyası ile yapılır. Dosya tarayıcıda işlenir; hiçbir yere gönderilmez ve kaydedilmez.</p>
+    <label class="file">CSV dosyası<input type="file" id="file" accept=".csv,text/csv,.txt"></label>
+    <details>
+      <summary>Hangi sütunlar gerekli?</summary>
+      <p>Zorunlu: tarih, ev ve deplasman golü, en az bir 1-X-2 oran üçlüsü. Tanınan adlar:</p>
+      <ul>
+        <li>Tarih: <code>Date</code> / <code>tarih</code> (gg/aa/yyyy veya yyyy-aa-gg)</li>
+        <li>Skor: <code>FTHG</code>, <code>FTAG</code> (ya da <code>ev_gol</code>, <code>dep_gol</code>); isteğe bağlı devre <code>HTHG</code>, <code>HTAG</code></li>
+        <li>Açılış 1-X-2: <code>acilis_1</code>, <code>acilis_x</code>, <code>acilis_2</code> ya da <code>B365H/D/A</code>, <code>PSH/D/A</code>, <code>AvgH/D/A</code></li>
+        <li>Kapanış 1-X-2: <code>kapanis_1</code>, <code>kapanis_x</code>, <code>kapanis_2</code> ya da <code>B365CH/CD/CA</code>, <code>PSCH/CD/CA</code>, <code>AvgCH/CD/CA</code></li>
+        <li>2,5 Ü/A (isteğe bağlı): <code>B365&gt;2.5</code>, <code>B365&lt;2.5</code>, kapanış <code>B365C&gt;2.5</code>, <code>B365C&lt;2.5</code> (ya da <code>acilis_ust25</code> … <code>kapanis_alt25</code>)</li>
+      </ul>
+    </details>
+    <p id="status" class="status" role="status"></p>
+  </section>
+
+  <section class="card" id="sum" hidden></section>
+
+  <section class="card" id="pat" hidden>
+    <h2>2. Tekrar eden örüntüler</h2>
+    <label>Örüntü türü<select id="group"></select></label>
+    <label class="chk"><input type="checkbox" id="only"> Yalnızca geçerli örüntüler</label>
+    <p class="fine" id="pat-note"></p>
+    <div class="scroll"><table id="pat-table"></table></div>
+  </section>
+
+  <section class="card" id="cal" hidden>
+    <h2>3. Piyasa kalibrasyonu</h2>
+    <p class="fine">Oranların ima ettiği (marjı ayıklanmış) olasılık ile gerçekleşme oranı. Fark küçükse oranlar
+      genel olarak isabetlidir.</p>
+    <div class="scroll"><table id="cal-table"></table></div>
+  </section>
+
+  <section class="card" id="sim" hidden>
+    <h2>4. Benzer oranlı geçmiş maçlar</h2>
+    <form id="sim-form" class="grid">
+      <fieldset><legend>Kapanış (ya da güncel) oranı</legend>
+        <label>1<input name="c1" inputmode="decimal" required></label>
+        <label>X<input name="cx" inputmode="decimal" required></label>
+        <label>2<input name="c2" inputmode="decimal" required></label>
+      </fieldset>
+      <fieldset><legend>Açılış oranı (isteğe bağlı)</legend>
+        <label>1<input name="o1" inputmode="decimal"></label>
+        <label>X<input name="ox" inputmode="decimal"></label>
+        <label>2<input name="o2" inputmode="decimal"></label>
+      </fieldset>
+      <button type="submit">Benzer maçları bul</button>
+    </form>
+    <div id="sim-out"></div>
+  </section>
+
+  <p class="fine">Bu sayfa geçmiş verinin istatistiksel özetidir; bahis önerisi değildir. Geçmişte tutan bir örüntünün
+    gelecekte de tutacağı garanti değildir.</p>
+</main>
+</body>
+</html>

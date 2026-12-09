@@ -46,7 +46,7 @@ def test_js_analyze_parity_with_extras():
     for (lh, la, rho), out in zip(cases, json.loads(js.stdout)):
         J = joint(lh, la, HALF, rho)
         py = from_joint(J)
-        py["extras"] = extras(lh, la, HALF, J["ft"], TIMING, 0.11)
+        py["extras"] = extras(lh, la, HALF, J, TIMING, 0.11)
         _walk(py, out)
 
 
@@ -54,7 +54,7 @@ def test_js_analyze_parity_with_extras():
 def test_extras_consistency(lh, la):
     J = joint(lh, la, HALF)
     mk = from_joint(J)
-    e = extras(lh, la, HALF, J["ft"], TIMING, 0.1)
+    e = extras(lh, la, HALF, J, TIMING, 0.1)
     assert abs(sum(e["total_goals"]) - 1) < 1e-3
     assert abs(sum(e["margin"].values()) - 1) < 1e-3
     assert abs(e["margin"]["D"] - mk["1x2"]["D"]) < 1e-3
