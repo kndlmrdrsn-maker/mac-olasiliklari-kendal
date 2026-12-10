@@ -448,6 +448,14 @@ function prospHtml(pr) {
     ${cats.map(c => `<tr><td>${esc(c.name)}</td><td>${c.n}</td><td>${c.correct}</td><td>${c.wrong}</td><td>${pct(c.accuracy)}</td><td>${num(c.logloss, 3)}</td></tr>`).join("")}</tbody></table></div>`
     : `<p>Henüz sonuçlanmış kayıtlı tahmin yok. ${pr.matches_with_prediction || 0} maç için başlama saatinden önce tahmin kaydedildi (${pr.logged || 0} kayıt).</p>`}`;
 }
+function prospAll(pr) {
+  if (!pr) return "";
+  const rows = [...Object.values(pr.categories || {}), ...Object.values((pr.events || {}).categories || {})];
+  return `<h3>Gerçek başarı: maçtan önce kaydedilen tahminler</h3>
+   <p class="note">Tahmin maç başlamadan önce kayda yazılır, sonuç gelince karşılaştırılır; sonradan değiştirilemez. ${pr.matches_with_prediction || 0} maç için tahmin kaydedildi, ${pr.resolved || 0} maç sonuçlandı${pr.first_logged_at ? ` (ilk kayıt ${esc(pr.first_logged_at.slice(0, 10))})` : ""}. Korner ve kart sonuçları kaynak güncellendikçe (birkaç haftada bir) eklenir.</p>
+   ${rows.length ? `<div class="scroll"><table class="m stack"><thead><tr><th>Tahmin türü</th><th>Maç</th><th>Doğru</th><th>Yanlış</th><th>Başarı</th><th>Log loss</th></tr></thead><tbody>
+    ${rows.map(c => `<tr><td>${esc(c.name)}</td><td>${c.n}</td><td>${c.correct}</td><td>${c.wrong}</td><td>${c.accuracy ? pct(c.accuracy) : "%0"}</td><td>${num(c.logloss, 3)}</td></tr>`).join("")}</tbody></table></div>` : `<p>Henüz sonuçlanmış kayıtlı tahmin yok.</p>`}`;
+}
 let OV_CAT = "1x2";
 function renderEvalOverview() {
   const sc = S.idx.scorecard || {}, all = sc.all || {}, per = sc.leagues || {};
@@ -460,6 +468,7 @@ function renderEvalOverview() {
    Başarı yüzdesi tek başına yanıltıcı olabilir: olasılığın güvenilirliği için log loss (frekansla kıyas) ve ECE sütunlarına bakın.</p>
    <div class="scroll"><table class="m stack"><thead><tr><th>Tahmin türü</th><th>Maç</th><th>Doğru</th><th>Yanlış</th><th>Başarı</th><th>Log loss (frekans)</th><th>ECE</th></tr></thead><tbody>
    ${cats.map(([k, r]) => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${r.correct}</td><td>${r.wrong}</td><td>${pct(r.accuracy)}</td><td>${num(r.logloss, 3)}${r.base_logloss != null ? ` (${num(r.base_logloss, 3)})` : ""}</td><td>${pct(r.ece)}</td></tr>`).join("")}</tbody></table></div>
+   ${prospAll(S.idx.prospective)}
    ${S.idx.events_scorecard ? evTable({ categories: S.idx.events_scorecard.all, leakage_check: { max_train_date_lt_match_date: S.idx.events_scorecard.leakage_ok } }, "Korner, kart, penaltı, duran top (5 büyük lig ve UEFA kupaları, son sınav)") : ""}
    <h3>Yarışmalara göre</h3>
    <label class="note">Tahmin türü <select id="ov-cat">${cats.map(([k, r]) => `<option value="${k}" ${k === OV_CAT ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select></label>

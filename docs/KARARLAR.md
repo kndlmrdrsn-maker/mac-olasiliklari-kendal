@@ -265,3 +265,30 @@ başlama saati değişiklikleri ve yeni sonuçlar maç öncesinde tahmine yansı
 yok (11footy'nin eksik oyuncu kayıtları kadrodan çıkarım ve haftalarca geriden geliyor). Gerçek güncel ve geçmiş bahis
 oranları için izinli ücretsiz kaynak yok; oran örüntüsü motoru kullanıcının kendi CSV dosyasıyla çalışmaya devam eder ve
 gerçek oran verisiyle sınanamamıştır. Korner/kart verisi yalnızca 5 büyük lig ve UEFA kupaları için var.
+
+## 11. v5: seyrek olaylar, ileriye dönük karne, gizli yayın (10 Aralık 2026)
+
+**Kırmızı kart, penaltı, duran top golü.** Eski yöntem (olay sayısının ağırlıklı ortalaması × takım çarpanı) çoğu
+yarışmada lig frekansını geçemiyordu; ağırlıklı ortalama bile frekanstan kötüydü (az olay, gürültülü). Yeni yöntem:
+son 2 yılda olayın görüldüğü maç oranı (ağırlıksız) → Poisson yoğunluğu, üstüne takım eğilimi bol örnekli bir
+göstergeden ve karekökle sönümlenerek: kırmızı ← sarı kart eğilimi, penaltı ← ceza sahası içinden şut eğilimi,
+duran top golü ← duran top xG'si. Denenen seçenekler (tam/karekök çarpan, ağırlıklı/ağırlıksız ortalama) aynı ileri
+yürüyen sınavla karşılaştırıldı. Sınavı geçen yarışma sayısı: kırmızı 2→6, penaltı 1→2, duran top golü 1→2 (8 yarışma;
+duran top golünde 5). Geçemeyenlerde lig ortalaması gösterilmeye devam eder.
+
+**Diğer liglerde korner/kart.** OpenFootballBase kart kayıtları Türkiye/Portekiz/Hollanda/Belçika/Avusturya'da
+sezonda 2–60 maçla sınırlı, İskoçya/Yunanistan/İsviçre/Çekya/Brezilya'da yok; korner yok. Kullanılamaz.
+**Hakem.** Aynı kaynakta hakem yalnızca oynanmış maçlarda (bu sezon ligin ~%10–35'i); maç öncesi atama yok.
+
+**İleriye dönük karne.** Korner/kart/kırmızı/penaltı/duran top tahminleri de (yalnızca sınavı geçen model
+olasılıkları) başlama saatinden önce kayda yazılır; 11footy'de maç sonuçlanınca (aynı takımlar, ±1 gün) karşılaştırılır.
+Bütün yarışmaların birleşik ileriye dönük karnesi Doğrulama sayfasının başında.
+
+**Gizli yayın.** GitHub'ın ücretsiz planında özel depodan Pages yayımlanamaz. Çözüm: kod ve veriler özel depoda; site
+her derlemede `engine/protect.py` ile şifrelenip ayrı, herkese açık bir yayın deposuna tek commit olarak gönderilir.
+Her dosya AES-256-GCM ile şifrelenir, dosya adları anahtarlı HMAC'tir; anahtar şifreden PBKDF2-SHA256 (600 000 tur)
+ile türetilir. Tarayıcıda giriş sayfası anahtarı türetir, hizmet çalışanı (`sw.js`) her isteği çözerek sunar.
+Sunucuda düz metin olarak yalnızca giriş sayfası ve hizmet çalışanı kodu durur. Tuz (`site_salt.txt`) gizli değildir.
+Özel depoda Actions ayda 2000 dakika ücretsizdir; mevcut takvimle tahmini kullanım ~900–1100 dakika (normal derleme
+~8 dk, haftalık sınav ~20 dk). Kota aşılırsa ödeme yöntemi tanımlı olmadığından ücret çıkmaz, ay sonuna kadar
+otomatik güncelleme durur.

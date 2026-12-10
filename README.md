@@ -60,9 +60,9 @@ Yayın kapısı: en az 100 sınav maçı ve model < frekans; tazelik kapısı: s
 | Korner 9,5 alt/üst | 2537 | 1431 | 1106 | %56,4 | 0,685 / 0,692 | %5,1 |
 | Daha çok korner (ev / eşit / deplasman) | 2537 | 1477 | 1060 | %58,2 | 0,893 / 0,935 | %5,5 |
 | Sarı kart 4,5 alt/üst | 2537 | 1649 | 888 | %65,0 | 0,632 / 0,648 | %4,1 |
-| Kırmızı kart var/yok | 2537 | 2120 | 417 | %83,6 | 0,443 / 0,442 | %2,2 |
-| Penaltı var/yok | 2537 | 1874 | 663 | %73,9 | 0,578 / 0,572 | %4,4 |
-| Duran toptan gol var/yok | 2068 | 1236 | 832 | %59,8 | 0,673 / 0,671 | %3,3 |
+| Kırmızı kart var/yok | 2537 | 2120 | 417 | %83,6 | 0,441 / 0,442 | %1,7 |
+| Penaltı var/yok | 2537 | 1874 | 663 | %73,9 | 0,572 / 0,572 | %2,7 |
+| Duran toptan gol var/yok | 2068 | 1234 | 834 | %59,7 | 0,671 / 0,671 | %2,7 |
 
 Kategori bir yarışmada frekansı geçemezse o yarışmada model yerine son 365 günün ortalaması "lig ortalaması" etiketiyle
 gösterilir (ayrıntı: [docs/KARARLAR.md](docs/KARARLAR.md) §10).
@@ -109,6 +109,7 @@ engine/            Python motoru
   explain.py       Kurala dayalı Türkçe açıklamalar
   scorecard.py     Tahmin türü bazında başarı karnesi (doğru/yanlış, log loss, ECE, bootstrap aralığı), ileriye dönük puanlama
   events.py        Korner, kart, penaltı, duran top modeli ve sınavı (11footy)
+  protect.py       Siteyi şifreler (gizli yayın); protect_assets/ giriş sayfası ve hizmet çalışanı
   openliga.py      OpenLigaDB bağdaştırıcısı (Bundesliga / 2. Bundesliga kesin başlama saatleri + sonuç çapraz kontrolü)
   build.py         Uçtan uca akış, tahmin kaydı, şampiyon/rakip, kesinti koruması, site verisi
 veri_motoru/       Futbol Veri Motoru (izinli kaynaklara sınırlı HTTP erişimi, ayrıştırıcılar, sürümlü arşiv; kendi testleri)
@@ -161,3 +162,10 @@ Bir GitHub hesabı gerekir (hesap açma/giriş adımı kullanıcıya aittir). S�
 - Kupalarda takımlardan birinin son 365 günde kapsanan maçlarda en az 10 kaydı yoksa maç listelenir, analiz edilmez.
 - Kupa maçlarında tur atlama (uzatma/penaltı) hesaplanmaz; olasılıklar 90 dakika içindir.
 - Olasılıklar bilgi amaçlıdır; bahis tavsiyesi değildir.
+
+## Gizli yayın (yalnızca sahibinin erişimi)
+
+Actions değişkeni `SITE_REPO` (yayın deposu, `sahip/ad`) tanımlıysa site şifrelenip o depoya gönderilir ve bu depoda
+açık site yayımlanmaz. Gerekenler: yayın deposunda yazma izinli dağıtım anahtarı (Deploy key) ve bu depoda
+`SITE_DEPLOY_KEY` (anahtarın gizli yarısı) ile `SITE_PASSWORD` (en az 12 karakter) Actions gizlileri.
+Ayrıntı: [docs/KARARLAR.md](docs/KARARLAR.md) §11.

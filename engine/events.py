@@ -41,8 +41,9 @@ ASSETS = {
 UEFA = ("ucl", "uel", "uecl")
 XI = 0.004            # günlük ağırlık azalması (yarı ömür ~170 gün)
 WINDOW = 730          # eğitim penceresi (gün)
-SHRINK = {"cor": 8.0, "yel": 8.0, "red": 60.0, "pen": 40.0, "spxg": 15.0}  # lig ortalamasına büzme (sanal maç)
+SHRINK = {"cor": 8.0, "yel": 8.0, "red": 60.0, "pen": 40.0, "spxg": 15.0, "box": 8.0}  # lig ortalamasına büzme (sanal maç)
 SP = ("corner", "set_piece", "direct_free_kick")
+BOX = ("penalty_area", "six_yard_box")
 CORNER_LINES = (8.5, 9.5, 10.5, 11.5)
 CARD_LINES = (3.5, 4.5, 5.5)
 TEST_START = "2025-07-01"
@@ -126,7 +127,8 @@ def load(comp: str, offline: bool = False) -> tuple[list[dict], dict, dict]:
         if side:
             m["st"][side] = {"cor": _num(r["corners"]), "yel": _num(r["yellow_cards"]), "red": _num(r["red_cards"]),
                              "pen": _num(r["penalties_taken"])}
-    spx = defaultdict(lambda: {"h": 0.0, "a": 0.0, "gh": 0, "ga": 0, "ph": 0, "pa": 0, "tracked": False, "any": False})
+    spx = defaultdict(lambda: {"h": 0.0, "a": 0.0, "gh": 0, "ga": 0, "ph": 0, "pa": 0, "bh": 0, "ba": 0,
+                               "tracked": False, "any": False})
     for r in _rows(z, "shots.csv"):
         m = ms.get(r["match_id"])
         if m is None:
@@ -138,6 +140,8 @@ def load(comp: str, offline: bool = False) -> tuple[list[dict], dict, dict]:
         e["any"] = True
         if r["situation"] == "penalty":
             e["p" + side] += 1
+        elif r.get("zone") in BOX:
+            e["b" + side] += 1  # ceza sahası içinden penaltı dışı şut: penaltı kazanma eğiliminin bol örnekli göstergesi
         if r["situation"] in SP:
             xg = _num(r.get("xg"))
             if xg is not None:
@@ -156,7 +160,8 @@ def load(comp: str, offline: bool = False) -> tuple[list[dict], dict, dict]:
                     # penaltı: şut kaydı varsa penaltı şutu sayısı, yoksa takım istatistiği
                     "pen": (e["ph"], e["pa"]) if e and e["any"] else (h["pen"], a["pen"]),
                     "spxg": (e["h"], e["a"]) if e and e["tracked"] else (None, None),
-                    "spg": (e["gh"], e["ga"]) if e else (None, None)})
+                    "spg": (e["gh"], e["ga"]) if e else (None, None),
+                    "box": (e["bh"], e["ba"]) if e and e["any"] else (None, None)})
     out.sort(key=lambda r: (r["date"], r["id"]))
     src = SOURCE | {"release": tag, "file": ASSETS[comp] + ".csv.zip",
                     "last_match": out[-1]["date"] if out else None, "matches": len(out)}
@@ -227,8 +232,31 @@ def _ou(pmf: np.ndarray, line: float) -> float:
 class EventModel:
     def __init__(self, rows, cutoff: str):
         self.cutoff = cutoff
-        self.r = {k: Rates(rows, k, cutoff) for k in ("cor", "yel", "red", "pen", "spxg")}
+        self.r = {k: Rates(rows, k, cutoff) for k in ("cor", "yel", "red", "pen", "spxg", "box")}
         self.sp_ratio = self._sp_ratio(rows)
+        self.any = self._any_rates(rows)
+
+    def _any_rates(self, rows):
+        """Seyrek olaylar: son 2 yılda olayın en az bir kez görüldüğü maç oranı (ağırlıksız) → Poisson yoğunluğu.
+        Ağırlıklı ortalama sayıdan (tekrarlanan penaltı, çift kırmızı) daha kararlı; takım farkı bunun üstüne eklenir."""
+        lo = (date.fromisoformat(self.cutoff) - timedelta(days=WINDOW)).isoformat()
+        out = {}
+        for k in ("red", "pen", "spg"):
+            u = [sum(r[k]) > 0 for r in rows if lo <= r["date"] < self.cutoff and r[k][0] is not None
+                 and (k != "spg" or r["spxg"][0] is not None)]
+            if len(u) >= 200 and 0 < np.mean(u) < 1:
+                out[k] = -math.log(1 - float(np.mean(u)))
+        return out
+
+    def _rare(self, k, base: Rates, proxy: Rates, h, a):
+        """Lig yoğunluğu × takım eğilimi. Eğilim bol örnekli bir göstergeden alınır (kırmızı ← sarı kart,
+        penaltı ← ceza sahası şutu, duran top golü ← duran top xG'si) ve karekökle sönümlenir (sınavda en iyisi)."""
+        if k not in self.any or base.mu[0] is None or proxy.mu[0] is None:
+            return None
+        mh = (proxy.att.get(h, 1.0) * proxy.dfn.get(a, 1.0)) ** 0.5
+        ma = (proxy.att.get(a, 1.0) * proxy.dfn.get(h, 1.0)) ** 0.5
+        wh = base.mu[0] / max(base.mu[0] + base.mu[1], 1e-9)
+        return round(1 - math.exp(-self.any[k] * (wh * mh + (1 - wh) * ma)), 4)
 
     def _sp_ratio(self, rows):
         """Duran top xG'sinin gerçekleşen duran top golüne oranı (kalibrasyon)."""
@@ -261,19 +289,20 @@ class EventModel:
             ty /= ty.sum()
             out["cards"] = {"exp": [round(yh, 2), round(ya, 2)],
                             "ou": {str(l): {"under": round(_ou(ty, l), 4), "over": round(1 - _ou(ty, l), 4)} for l in CARD_LINES}}
-        rr = self.r["red"]
-        if rr.n >= 200:
-            lr = sum(rr.expect(h, a))
-            out["red"] = round(1 - math.exp(-lr), 4)
-        rp = self.r["pen"]
-        if rp.n >= 200:
-            lp = sum(rp.expect(h, a))
-            out["pen"] = round(1 - math.exp(-lp), 4)
+        if self.r["red"].n >= 200 and ry.n >= 200:
+            x = self._rare("red", self.r["red"], ry, h, a)
+            if x is not None:
+                out["red"] = x
+        if self.r["pen"].n >= 200 and self.r["box"].n >= 200:
+            x = self._rare("pen", self.r["pen"], self.r["box"], h, a)
+            if x is not None:
+                out["pen"] = x
         rs = self.r["spxg"]
         if rs.n >= 200 and self.sp_ratio:
             sh, sa = rs.expect(h, a)
-            out["sp"] = {"exp": [round(sh * self.sp_ratio, 3), round(sa * self.sp_ratio, 3)],
-                         "goal": round(1 - math.exp(-(sh + sa) * self.sp_ratio), 4)}
+            x = self._rare("spg", rs, rs, h, a)
+            if x is not None:
+                out["sp"] = {"exp": [round(sh * self.sp_ratio, 3), round(sa * self.sp_ratio, 3)], "goal": x}
         return out
 
 
@@ -422,7 +451,7 @@ def build(comp: str, today: date, offline: bool) -> dict:
             base[cat] = {"p": round(float(np.mean(ys)), 4), "n": len(ys)}
     summary["base_recent"] = base
     age = (today - date.fromisoformat(src["last_match"])).days if src["last_match"] else None
-    return {"comp": comp, "model": em, "find": find, "summary": summary, "source": src, "data_age_days": age}
+    return {"comp": comp, "model": em, "find": find, "summary": summary, "source": src, "data_age_days": age, "rows": rows}
 
 
 def for_fixture(ev: dict, home: str, away: str) -> dict | None:
@@ -439,7 +468,7 @@ def for_fixture(ev: dict, home: str, away: str) -> dict | None:
     cats = ev["summary"]["categories"]
     ok = {c for c, v in cats.items() if v["pass"]}
     base = ev["summary"].get("base_recent", {})
-    out = {"data_until": ev["source"]["last_match"], "source": "11footy (CC BY-NC 4.0)"}
+    out = {"data_until": ev["source"]["last_match"], "source": "11footy (CC BY-NC 4.0)", "ref": [ev["comp"], h, a]}
     if {"corners_ou95", "corners_more"} & ok:
         out["corners"] = dict(pr["corners"], tested=sorted({"corners_ou95", "corners_more"} & ok))
     elif "corners_ou95" in base:
@@ -457,3 +486,58 @@ def for_fixture(ev: dict, home: str, away: str) -> dict | None:
     if "sp" in out and out["sp"]["model"] and pr.get("sp"):
         out["sp"]["exp"] = pr["sp"]["exp"]
     return out
+
+
+# ---------------------------------------------------------------- ileriye dönük (sonuçtan önce kaydedilen) olay tahminleri
+
+def ledger_entry(evx: dict) -> dict | None:
+    """Kayda yalnızca sınavı geçen (model) olasılıklar yazılır."""
+    if not evx or "ref" not in evx:
+        return None
+    e = {"ref": evx["ref"]}
+    if "corners" in evx:
+        e["corners_ou95"] = evx["corners"]["ou"]["9.5"]["over"]
+        e["corners_more"] = [evx["corners"]["more"][k] for k in "HDA"]
+    if "cards" in evx:
+        e["cards_ou45"] = evx["cards"]["ou"]["4.5"]["over"]
+    for cat, key in (("red", "red"), ("pen", "pen"), ("sp_goal", "sp")):
+        if (evx.get(key) or {}).get("model"):
+            e[cat] = evx[key]["p"]
+    return e if len(e) > 1 else None
+
+
+def prospective(records: list[dict], evs: dict) -> dict:
+    """Başlamadan önce kaydedilen son olay tahmini, 11footy'de sonuçlanan maçla (aynı takımlar, ±1 gün) karşılaştırılır."""
+    idx = {}
+    for comp, ev in evs.items():
+        for r in ev.get("rows", []):
+            idx.setdefault((comp, r["home"], r["away"]), []).append(r)
+    last = {}
+    for r in records:
+        guard = r.get("log_guard_utc") or r["kickoff_utc"]
+        if r.get("ev") and r["logged_at"] < guard and (r["id"] not in last or r["logged_at"] > last[r["id"]]["logged_at"]):
+            last[r["id"]] = r
+    acc = {}
+    resolved = 0
+    for rec in last.values():
+        comp, h, a = rec["ev"]["ref"]
+        d = date.fromisoformat(rec["kickoff_utc"][:10])
+        hit = [x for x in idx.get((comp, h, a), []) if abs((date.fromisoformat(x["date"]) - d).days) <= 1]
+        if not hit:
+            continue
+        resolved += 1
+        for cat in CATS:
+            p, y = rec["ev"].get(cat), _outcome(hit[0], cat)
+            if p is None or y is None:
+                continue
+            a_ = acc.setdefault(cat, {"name": CATS[cat], "n": 0, "correct": 0, "ll": 0.0})
+            a_["n"] += 1
+            if isinstance(p, list):
+                a_["correct"] += int(int(np.argmax(p)) == y)
+                a_["ll"] += -math.log(max(p[y], 1e-6))
+            else:
+                a_["correct"] += int((p >= 0.5) == bool(y))
+                a_["ll"] += _bin_ll(p, y)
+    cats = {c: {"name": v["name"], "n": v["n"], "correct": v["correct"], "wrong": v["n"] - v["correct"],
+                "accuracy": round(v["correct"] / v["n"], 4), "logloss": round(v["ll"] / v["n"], 4)} for c, v in acc.items()}
+    return {"matches_with_prediction": len(last), "resolved": resolved, "categories": cats}

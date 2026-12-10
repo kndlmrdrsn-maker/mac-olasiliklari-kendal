@@ -19,7 +19,8 @@ def _rows(n=900, seed=1):
         ca = np.random.default_rng(i + 10_000).poisson(4.3 * strong.get(a, 1.0))
         out.append({"id": str(i), "date": (d + timedelta(days=i // 9)).isoformat(), "home": h, "away": a, "neutral": False,
                     "cor": (int(ch), int(ca)), "yel": (rnd.randint(0, 4), rnd.randint(0, 4)), "red": (0, int(rnd.random() < .1)),
-                    "pen": (int(rnd.random() < .12), 0), "spxg": (0.3, 0.25), "spg": (int(rnd.random() < .2), 0)})
+                    "pen": (int(rnd.random() < .12), 0), "spxg": (0.3, 0.25), "spg": (int(rnd.random() < .2), 0),
+                    "box": (rnd.randint(4, 12), rnd.randint(3, 10))})
     return out
 
 
@@ -60,7 +61,7 @@ def test_unmapped_team_returns_none():
 
 def test_failed_category_falls_back_to_labelled_average():
     rows = _rows()
-    ev = {"find": lambda n: n, "model": E.EventModel(rows, rows[-1]["date"]),
+    ev = {"comp": "en1", "find": lambda n: n, "model": E.EventModel(rows, rows[-1]["date"]),
           "summary": {"categories": {"red": {"pass": False}, "corners_ou95": {"pass": True}},
                       "base_recent": {"red": {"p": 0.1, "n": 300}}},
           "source": {"last_match": rows[-1]["date"]}}
@@ -74,3 +75,14 @@ def test_calendar_year_season():
     assert season_key("2025-26") == "2025-26"
     assert season_year("2026", 2) == 2026 and season_year("2026", 11) == 2026
     assert season_year("2025-26", 2) == 2026
+
+
+def test_prospective_events_use_only_pre_kickoff_records():
+    rows = _rows()
+    r = rows[-1]
+    rec = {"id": "x", "kickoff_utc": r["date"] + "T18:00:00Z", "ev": {"ref": ["en1", r["home"], r["away"]], "red": 0.2}}
+    late = dict(rec, logged_at=r["date"] + "T19:00:00Z")  # başlamadan sonra: sayılmaz
+    assert E.prospective([late], {"en1": {"rows": rows}})["resolved"] == 0
+    ok = dict(rec, logged_at=r["date"] + "T10:00:00Z")
+    out = E.prospective([ok], {"en1": {"rows": rows}})
+    assert out["resolved"] == 1 and out["categories"]["red"]["n"] == 1

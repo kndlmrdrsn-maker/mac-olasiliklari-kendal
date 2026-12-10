@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Giriş</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #f4f5f7; color: #1d2433; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+  form { background: #fff; padding: 28px; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,.08); width: min(340px, 90vw); }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  label { display: block; font-size: 14px; margin-bottom: 6px; }
+  input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px; border: 1px solid #c8ccd4; border-radius: 8px; }
+  button { margin-top: 14px; width: 100%; font-size: 16px; padding: 10px; border: 0; border-radius: 8px; background: #1f5fbf; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .6; }
+  p { font-size: 14px; min-height: 1.4em; margin: 10px 0 0; }
+  .err { color: #b42318; }
+</style>
+</head>
+<body>
+<form id="f" autocomplete="on">
+  <h1>Maç Olasılıkları</h1>
+  <label for="pw">Şifre</label>
+  <input id="pw" name="password" type="password" autocomplete="current-password" required autofocus>
+  <button id="b" type="submit">Giriş</button>
+  <p id="m" role="status"></p>
+</form>
+<script>
+const CFG = __CFG__;
+const $ = id => document.getElementById(id);
+const hexb = h => new Uint8Array(h.match(/../g).map(x => parseInt(x, 16)));
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+function db() {
+  return new Promise((ok, no) => {
+    const r = indexedDB.open("foam-kilit", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("k");
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+}
+async function save(keys) {
+  const d = await db();
+  return new Promise((ok, no) => { const t = d.transaction("k", "readwrite"); t.objectStore("k").put(keys, "keys"); t.oncomplete = ok; t.onerror = () => no(t.error); });
+}
+if (!("serviceWorker" in navigator) || !window.crypto || !crypto.subtle) {
+  $("m").textContent = "Bu tarayıcı şifreli siteyi açamıyor. Güncel bir tarayıcı kullanın.";
+  $("m").className = "err"; $("b").disabled = true;
+} else {
+  navigator.serviceWorker.register(CFG.base + "sw.js", { scope: CFG.base });
+}
+$("f").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  $("b").disabled = true; $("m").className = ""; $("m").textContent = "Açılıyor…";
+  try {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode($("pw").value), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: hexb(CFG.salt), iterations: CFG.iter }, base, 512);
+    const enc = await crypto.subtle.importKey("raw", bits.slice(0, 32), "AES-GCM", false, ["decrypt"]);
+    const mac = await crypto.subtle.importKey("raw", bits.slice(32), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const name = hex(await crypto.subtle.sign("HMAC", mac, new TextEncoder().encode("index.html"))).slice(0, 40);
+    const res = await fetch(CFG.base + "c/" + name, { cache: "no-cache" });
+    if (!res.ok) throw new Error("yanlis");
+    const buf = await res.arrayBuffer();
+    await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12), additionalData: new TextEncoder().encode("index.html") }, enc, buf.slice(12));
+    await save({ enc, mac });
+    await navigator.serviceWorker.ready;
+    location.reload();
+  } catch (e) {
+    $("m").textContent = "Şifre yanlış."; $("m").className = "err"; $("b").disabled = false; $("pw").select();
+  }
+});
+</script>
+</body>
+</html>

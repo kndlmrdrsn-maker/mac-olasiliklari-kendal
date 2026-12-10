@@ -332,7 +332,8 @@ def log_predictions(league, preds, now_utc, data_sig) -> int:
                                 "p1x2": [mk["1x2"]["H"], mk["1x2"]["D"], mk["1x2"]["A"]],
                                 "ou15": mk["ou"]["1.5"]["over"], "ou25": mk["ou"]["2.5"]["over"],
                                 "ou35": mk["ou"]["3.5"]["over"], "btts": mk["btts"]["yes"],
-                                "ht1x2": [mk["ht_1x2"]["H"], mk["ht_1x2"]["D"], mk["ht_1x2"]["A"]]},
+                                "ht1x2": [mk["ht_1x2"]["H"], mk["ht_1x2"]["D"], mk["ht_1x2"]["A"]],
+                                "ev": EV.ledger_entry(mk.get("events"))},
                                ensure_ascii=False) + "\n")
             n += 1
     return n
@@ -769,12 +770,35 @@ def run(args):
         raise SystemExit(2)
     index["scorecard"] = league_scorecards(index["competitions"])
     index["events_scorecard"] = events_scorecard(evs)
+    index["prospective"] = prospective_all(evs)
     index["timing"] = timing
     index["pen_share"] = pen
     all_lights.sort(key=lambda r: (r["kickoff_utc"] or r["date"], r["comp"], r["id"]))
     jdump(SITE_DATA_DIR / "fixtures.json", {"generated_at": now_utc, "fixtures": all_lights})
     jdump(SITE_DATA_DIR / "index.json", index)
     log(f"bitti ({time.time() - t0:.0f} sn)")
+
+
+def prospective_all(evs) -> dict:
+    """Bütün yarışmalarda sonuçtan önce kaydedilen tahminlerin gerçekleşen sonuçlarla birleşik karnesi."""
+    acc, n_pred, n_res, first = {}, 0, 0, None
+    for f in sorted(SITE_DATA_DIR.glob("*.json")):
+        if not (f.name.startswith("league_") or f.name in ("cups.json", "intl.json", "intl_w.json")):
+            continue
+        pr = json.loads(f.read_text(encoding="utf-8")).get("prospective") or {}
+        n_pred += pr.get("matches_with_prediction", 0); n_res += pr.get("resolved", 0)
+        if pr.get("first_logged_at") and (first is None or pr["first_logged_at"] < first):
+            first = pr["first_logged_at"]
+        for c, v in (pr.get("categories") or {}).items():
+            a = acc.setdefault(c, {"name": v["name"], "n": 0, "correct": 0, "ll": 0.0})
+            a["n"] += v["n"]; a["correct"] += v["correct"]; a["ll"] += v["logloss"] * v["n"]
+    goals = {c: {"name": a["name"], "n": a["n"], "correct": a["correct"], "wrong": a["n"] - a["correct"],
+                 "accuracy": round(a["correct"] / a["n"], 4), "logloss": round(a["ll"] / a["n"], 4)} for c, a in acc.items() if a["n"]}
+    recs = []
+    for f in sorted(STATE_DIR.glob("predictions_*.jsonl")):
+        recs += [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
+    return {"matches_with_prediction": n_pred, "resolved": n_res, "first_logged_at": first, "categories": goals,
+            "events": EV.prospective(recs, evs)}
 
 
 def events_scorecard(evs) -> dict:

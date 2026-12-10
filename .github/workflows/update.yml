@@ -9,7 +9,7 @@ on:
     - cron: "10 10,15 * * *"     # 13:10 ve 18:10 (TR): maç öncesi yeni bilgi (saat değişikliği, sonuçlar) tahmine yansısın
   push:                         # kod değişince hemen yayınla (botun GITHUB_TOKEN commit'leri tetiklemez)
     branches: [main]
-    paths: ["engine/**", "veri_motoru/**", "site/*.html", "site/*.js", "site/*.css", "site/kupon/**", "site/oran/**", "tests/**", ".github/workflows/**", "requirements.txt"]
+    paths: ["engine/**", "veri_motoru/**", "site/*.html", "site/*.js", "site/*.css", "site/kupon/**", "site/oran/**", "tests/**", ".github/workflows/**", "requirements.txt", "site_salt.txt"]
   workflow_dispatch:
     inputs:
       mode:
@@ -73,11 +73,33 @@ jobs:
             git pull --rebase --strategy-option=theirs origin "${GITHUB_REF_NAME}" || { git rebase --abort; exit 1; }
           done
           exit 1
+      # Gizli mod: SITE_REPO değişkeni tanımlıysa site yalnızca şifreli olarak ayrı (herkese açık) yayın deposuna gider;
+      # bu depoda açık site yayımlanmaz. Şifre ve yayın anahtarı yalnızca Actions gizlilerinde durur.
+      - name: Şifreli yayın
+        if: ${{ vars.SITE_REPO != '' }}
+        env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          DEPLOY_KEY: ${{ secrets.SITE_DEPLOY_KEY }}
+          SITE_REPO: ${{ vars.SITE_REPO }}
+        run: |
+          python -m engine.protect site _protected
+          mkdir -p ~/.ssh
+          printf '%s
+' "$DEPLOY_KEY" > ~/.ssh/site_key && chmod 600 ~/.ssh/site_key
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > ~/.ssh/known_hosts
+          cd _protected
+          git init -q -b main
+          git add -A
+          git -c user.name=foam-bot -c user.email=foam-bot@users.noreply.github.com commit -qm "Şifreli yayın $(date -u +%Y-%m-%dT%H:%MZ)"
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/site_key -o IdentitiesOnly=yes" git push -qf "git@github.com:${SITE_REPO}.git" main
+          rm -f ~/.ssh/site_key
       - uses: actions/upload-pages-artifact@v3
+        if: ${{ vars.SITE_REPO == '' }}
         with:
           path: site
   deploy:
     needs: build
+    if: ${{ vars.SITE_REPO == '' }}
     runs-on: ubuntu-latest
     permissions:
       pages: write
