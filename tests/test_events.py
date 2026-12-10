@@ -86,3 +86,11 @@ def test_prospective_events_use_only_pre_kickoff_records():
     ok = dict(rec, logged_at=r["date"] + "T10:00:00Z")
     out = E.prospective([ok], {"en1": {"rows": rows}})
     assert out["resolved"] == 1 and out["categories"]["red"]["n"] == 1
+
+
+def test_prospective_events_without_kickoff_time_use_guard():
+    rows = _rows()
+    r = rows[-1]
+    rec = {"id": "y", "kickoff_utc": None, "log_guard_utc": r["date"] + "T00:00:00Z", "logged_at": r["date"][:8] + "01T00:00:00Z",
+           "ev": {"ref": ["en1", r["home"], r["away"]], "red": 0.2}}
+    assert E.prospective([rec, dict(rec, id="z", log_guard_utc=None)], {"en1": {"rows": rows}})["resolved"] == 1

@@ -514,14 +514,17 @@ def prospective(records: list[dict], evs: dict) -> dict:
             idx.setdefault((comp, r["home"], r["away"]), []).append(r)
     last = {}
     for r in records:
-        guard = r.get("log_guard_utc") or r["kickoff_utc"]
-        if r.get("ev") and r["logged_at"] < guard and (r["id"] not in last or r["logged_at"] > last[r["id"]]["logged_at"]):
+        guard = r.get("log_guard_utc") or r.get("kickoff_utc")
+        if r.get("ev") and guard and r["logged_at"] < guard and (r["id"] not in last or r["logged_at"] > last[r["id"]]["logged_at"]):
             last[r["id"]] = r
     acc = {}
     resolved = 0
     for rec in last.values():
         comp, h, a = rec["ev"]["ref"]
-        d = date.fromisoformat(rec["kickoff_utc"][:10])
+        when = rec.get("kickoff_utc") or rec.get("log_guard_utc")
+        if not when:
+            continue
+        d = date.fromisoformat(when[:10])
         hit = [x for x in idx.get((comp, h, a), []) if abs((date.fromisoformat(x["date"]) - d).days) <= 1]
         if not hit:
             continue
