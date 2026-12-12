@@ -126,7 +126,8 @@ def load(comp: str, offline: bool = False) -> tuple[list[dict], dict, dict]:
         side = "h" if r["team_id"] == m["h"] else "a" if r["team_id"] == m["a"] else None
         if side:
             m["st"][side] = {"cor": _num(r["corners"]), "yel": _num(r["yellow_cards"]), "red": _num(r["red_cards"]),
-                             "pen": _num(r["penalties_taken"])}
+                             "pen": _num(r["penalties_taken"]), "sh": _num(r["shots"]), "sot": _num(r["shots_on_target"]),
+                             "poss": _num(r["possession_percent"])}
     spx = defaultdict(lambda: {"h": 0.0, "a": 0.0, "gh": 0, "ga": 0, "ph": 0, "pa": 0, "bh": 0, "ba": 0,
                                "tracked": False, "any": False})
     for r in _rows(z, "shots.csv"):
@@ -138,6 +139,9 @@ def load(comp: str, offline: bool = False) -> tuple[list[dict], dict, dict]:
             continue
         e = spx[r["match_id"]]
         e["any"] = True
+        x = _num(r.get("xg"))
+        if x is not None:
+            e["x" + side] = e.get("x" + side, 0.0) + x
         if r["situation"] == "penalty":
             e["p" + side] += 1
         elif r.get("zone") in BOX:
@@ -161,7 +165,9 @@ def load(comp: str, offline: bool = False) -> tuple[list[dict], dict, dict]:
                     "pen": (e["ph"], e["pa"]) if e and e["any"] else (h["pen"], a["pen"]),
                     "spxg": (e["h"], e["a"]) if e and e["tracked"] else (None, None),
                     "spg": (e["gh"], e["ga"]) if e else (None, None),
-                    "box": (e["bh"], e["ba"]) if e and e["any"] else (None, None)})
+                    "box": (e["bh"], e["ba"]) if e and e["any"] else (None, None),
+                    "xg": (e.get("xh", 0.0), e.get("xa", 0.0)) if e and ("xh" in e or "xa" in e) else (None, None),
+                    "sh": (h["sh"], a["sh"]), "sot": (h["sot"], a["sot"]), "poss": (h["poss"], a["poss"])})
     out.sort(key=lambda r: (r["date"], r["id"]))
     src = SOURCE | {"release": tag, "file": ASSETS[comp] + ".csv.zip",
                     "last_match": out[-1]["date"] if out else None, "matches": len(out)}
@@ -451,7 +457,12 @@ def build(comp: str, today: date, offline: bool) -> dict:
             base[cat] = {"p": round(float(np.mean(ys)), 4), "n": len(ys)}
     summary["base_recent"] = base
     age = (today - date.fromisoformat(src["last_match"])).days if src["last_match"] else None
-    return {"comp": comp, "model": em, "find": find, "summary": summary, "source": src, "data_age_days": age, "rows": rows}
+    try:
+        squads = squad_profiles(comp, src["release"], offline)
+    except Exception:  # oyuncu tablosu alınamazsa yalnızca takım istatistikleri gösterilir
+        squads = {}
+    return {"comp": comp, "model": em, "find": find, "summary": summary, "source": src, "data_age_days": age, "rows": rows,
+            "squads": squads, "names": names}
 
 
 def for_fixture(ev: dict, home: str, away: str) -> dict | None:
@@ -544,3 +555,85 @@ def prospective(records: list[dict], evs: dict) -> dict:
     cats = {c: {"name": v["name"], "n": v["n"], "correct": v["correct"], "wrong": v["n"] - v["correct"],
                 "accuracy": round(v["correct"] / v["n"], 4), "logloss": round(v["ll"] / v["n"], 4)} for c, v in acc.items()}
     return {"matches_with_prediction": len(last), "resolved": resolved, "categories": cats}
+
+
+# ---------------------------------------------------------------- takım ve oyuncu profili (yalnızca bilgi; modele girmez)
+
+POS_ORDER = {"goalkeeper": 0, "defender": 1, "midfielder": 2, "forward": 3}
+POS_TR = {"goalkeeper": "K", "defender": "D", "midfielder": "O", "forward": "F"}
+_PLAYERS = {}
+
+
+def _player_names(tag: str, offline: bool) -> dict:
+    if tag not in _PLAYERS:
+        z = _zip("players", tag, offline)
+        _PLAYERS[tag] = {r["player_id"]: r.get("short_name") or r["name"] for r in _rows(z, "players.csv")} if z else {}
+    return _PLAYERS[tag]
+
+
+def squad_profiles(comp: str, tag: str, offline: bool) -> dict:
+    """Takım başına: son 5 lig maçında en çok ilk 11'de başlayanlar ve son diziliş, sezonun golcüleri."""
+    z = _zip(ASSETS[comp], tag, offline)
+    names = _player_names(tag, offline)
+    played = {r["match_id"]: r["local_date"] or r["kickoff_utc"][:10] for r in _rows(z, "matches.csv")
+              if r["status"] == "played" and (r["local_date"] or r["kickoff_utc"])}
+    starts = defaultdict(list)  # takım -> [(tarih, maç, oyuncu, mevki)]
+    for r in _rows(z, "match_players.csv"):
+        if r["started"] == "1" and r["match_id"] in played:
+            starts[r["team_id"]].append((played[r["match_id"]], r["match_id"], r["player_id"], r["position_group"]))
+    form = {}
+    for r in _rows(z, "match_team_sheets.csv"):
+        if r["match_id"] in played and r["formation"]:
+            d = played[r["match_id"]]
+            if r["team_id"] not in form or d > form[r["team_id"]][0]:
+                form[r["team_id"]] = (d, r["formation"])
+    season = max((r["season_id"] for r in _rows(z, "seasons.csv")), key=int)
+    tot = defaultdict(list)
+    for r in _rows(z, "player_season_totals.csv"):
+        if r["season_id"] == season:
+            tot[r["team_id"]].append(r)
+    out = {}
+    for t, xs in starts.items():
+        last = sorted({(d, m) for d, m, _, _ in xs})[-5:]
+        ids = {m for _, m in last}
+        cnt, pos = defaultdict(int), {}
+        for _, m, pl, pg in xs:
+            if m in ids:
+                cnt[pl] += 1
+                pos[pl] = pg
+        xi = sorted(cnt, key=lambda p: (-cnt[p], POS_ORDER.get(pos[p], 9)))[:11]
+        xi.sort(key=lambda p: (POS_ORDER.get(pos[p], 9), -cnt[p]))
+        sc = sorted(tot.get(t, []), key=lambda r: (-int(r["goals"] or 0), -int(r["assists"] or 0)))
+        out[t] = {"xi": [[names.get(p, "?"), POS_TR.get(pos[p], ""), cnt[p]] for p in xi], "xi_matches": len(ids),
+                  "formation": form.get(t, (None, None))[1],
+                  "scorers": [[names.get(r["player_id"], "?"), int(r["goals"] or 0), int(r["assists"] or 0), int(r["appearances"] or 0)]
+                              for r in sc[:4] if int(r["goals"] or 0) > 0]}
+    return out
+
+
+def _style(rows, t, n=10) -> dict | None:
+    """Son n lig maçında maç başı xG, şut, isabetli şut, topa sahip olma (lehine / aleyhine)."""
+    ms = [r for r in rows if t in (r["home"], r["away"])][-n:]
+    if len(ms) < 3:
+        return None
+    acc = defaultdict(list)
+    for r in ms:
+        i, j = (0, 1) if r["home"] == t else (1, 0)
+        for k in ("xg", "sh", "sot"):
+            if r[k][i] is not None and r[k][j] is not None:
+                acc[k + "_for"].append(r[k][i])
+                acc[k + "_against"].append(r[k][j])
+        if r["poss"][i] is not None:
+            acc["poss"].append(r["poss"][i])
+    return {"n": len(ms), **{k: round(sum(v) / len(v), 2) for k, v in acc.items() if v}}
+
+
+def team_info(ev: dict, home: str, away: str) -> dict | None:
+    """Maç dosyası için 11footy takım/oyuncu bilgisi (veri tarihi ile)."""
+    if not ev:
+        return None
+    h, a = ev["find"](home), ev["find"](away)
+    if not h or not a or h == a:
+        return None
+    side = lambda t: {"style": _style(ev["rows"], t), **(ev.get("squads", {}).get(t) or {})}
+    return {"home": side(h), "away": side(a), "data_until": ev["source"]["last_match"], "source": "11footy (CC BY-NC 4.0)"}

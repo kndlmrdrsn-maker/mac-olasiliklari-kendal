@@ -131,7 +131,8 @@ async function showFixture(lf) {
   const meta = `${esc(lf.country)} · ${esc(compLabel(lf))}${f.round && lf.kind !== "intl" ? " · " + esc(f.round) : ""} · ${f.time_known && f.kickoff_utc ? fdt(f.kickoff_utc) : fdate(f.date) + " · saat açıklanmadı"}`;
   if (!f.markets) {
     $("#detail").innerHTML = `<article class="card"><div class="match-h"><div class="tm">${esc(f.home)}</div><div class="vs">ev · dep</div><div class="tm r">${esc(f.away)}</div></div>
-      <div class="meta">${meta}</div><div class="alert" style="margin-top:14px"><b>Bu maç için olasılık hesaplanmadı.</b> ${esc(f.insufficient || "Veri yetersiz.")} Tahmin uydurulmaz.</div></article>`;
+      <div class="meta">${meta}</div><div class="alert" style="margin-top:14px"><b>Bu maç için olasılık hesaplanmadı.</b> ${esc(f.insufficient || "Veri yetersiz.")} Tahmin uydurulmaz.</div>
+      ${f.dossier ? `<div class="secs">${sec("Maç dosyası: form, geçmiş, puan durumu", `<p class="alert">Puan tablosu ve form, kaynaktaki son kayıtlı sonuca kadardır; sonraki maçlar eksik olabilir.</p>` + dossierHtml(f.dossier, esc(f.home), esc(f.away)), true)}</div>` : ""}</article>`;
     return;
   }
   let extra = lf.kind === "league" ? `Son sonuç: ${C.freshness.last_result_date ? fdate(C.freshness.last_result_date) : "—"}` : "";
@@ -140,7 +141,7 @@ async function showFixture(lf) {
   renderAnalysis($("#detail"), {
     home: f.home, away: f.away, m: f.markets, explain: f.explain, ev, kind: lf.kind,
     meta: `${meta} · Tahmin: ${fdt(f.predicted_at)}${extra ? " · " + extra : ""}`,
-    model: f.model_version, scorers: lf.kind === "intl" ? scorersFor(C, f) : null, liveKey: `${lf.comp}~${lf.id}`,
+    model: f.model_version, scorers: lf.kind === "intl" ? scorersFor(C, f) : null, liveKey: `${lf.comp}~${lf.id}`, dossier: f.dossier,
   });
   if (S.jump) { S.jump = false; $("#detail").scrollIntoView({ block: "start" }); }
 }
@@ -219,6 +220,7 @@ function renderAnalysis(el, c) {
     ${rowsTbl(m.scores.slice(0, 8).map(t => [`${H} ${t.h}-${t.a} ${A}`, pct(t.p)]))}</div></div>
     <p class="note">Tek bir skorun olasılığı düşüktür; ızgara olası sonuçların dağılımını gösterir.</p>`);
   s += sec("Korner, kart, penaltı, duran top", eventsHtml(m.events, H, A, e.penalty_goal));
+  if (c.dossier) s += sec("Maç dosyası: form, geçmiş, puan durumu, kadro", dossierHtml(c.dossier, H, A));
   el.innerHTML = `<article class="card">
     <div class="match-h"><div class="tm">${H}</div><div class="vs">ev · dep</div><div class="tm r">${A}</div></div>
     <div class="meta">${c.meta}</div>
@@ -232,6 +234,63 @@ function renderAnalysis(el, c) {
     <p class="note">${c.liveKey ? `<a href="#canli" data-live="${esc(c.liveKey)}">Bu maçı canlı hesaplayıcıda aç</a> · ` : ""}Model: ${esc(c.model || "")}. Tüm olasılıklar aynı ortak skor dağılımından türetilir; birbirleriyle tutarlıdır.</p>
   </article>`;
   el.querySelectorAll("[data-live]").forEach(a => a.onclick = () => { S.liveSel = a.dataset.live; });
+}
+
+/* ---------------- maç dosyası ---------------- */
+function dossierHtml(d, H, A) {
+  const h = d.home, a = d.away;
+  const rec = s => s ? `${s.w}G ${s.d}B ${s.l}M` : "—";
+  const of = (s, k) => s ? `${s[k]}/${s.n}` : "—";
+  const gg = s => s ? `${num(s.gf, 1)} – ${num(s.ga, 1)}` : "—";
+  const tb = t => t.table ? `${t.table.pos}. / ${t.table.n} · ${t.table.pts} puan (${t.table.p} maç)` : "—";
+  const rest = t => t.sched && t.sched.rest != null ? `${t.sched.rest} gün (${esc(t.sched.prev_comp)})` : "—";
+  const nxt = t => t.sched && t.sched.next_days != null ? `${t.sched.next_days} gün sonra: ${esc(t.sched.next_opp)} (${esc(t.sched.next_comp)})` : "—";
+  const rows = [
+    ["Puan durumu", tb(h), tb(a)],
+    ["Hedef / konum", h.table ? esc(h.table.goal) : "—", a.table ? esc(a.table.goal) : "—"],
+    ["Son 10 maç", rec(h.last), rec(a.last)],
+    ["Son 10 maçta gol (attı – yedi)", gg(h.last), gg(a.last)],
+    [`İç sahada / deplasmanda son ${Math.max(h.venue ? h.venue.n : 0, a.venue ? a.venue.n : 0)}`, `${rec(h.venue)} (iç saha)`, `${rec(a.venue)} (deplasman)`],
+    ["2,5 üst biten (son 10)", of(h.last, "o25"), of(a.last, "o25")],
+    ["Karşılıklı gol olan (son 10)", of(h.last, "btts"), of(a.last, "btts")],
+    ["Gol yemediği (son 10)", of(h.last, "cs"), of(a.last, "cs")],
+    ["Gol atamadığı (son 10)", of(h.last, "fts"), of(a.last, "fts")],
+    ["Seri", esc(h.streak || "—"), esc(a.streak || "—")],
+    ["Dinlenme (önceki maçtan bu yana)", rest(h), rest(a)],
+    ["Son 14 günde oynadığı maç", h.sched ? h.sched.n14 : "—", a.sched ? a.sched.n14 : "—"],
+    ["Sonraki maçı", nxt(h), nxt(a)],
+  ];
+  let o = `<div class="scroll"><table class="m dos"><thead><tr><th></th><th>${H}</th><th>${A}</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")}</tbody></table></div>`;
+  const RC = { G: "w", B: "d", M: "l" };
+  const form = (t, name) => !t.form.length ? `<p class="note">${name}: kayıtlı maç yok.</p>` :
+    `<table class="m form"><thead><tr><th>${name} · son ${t.form.length} maç</th><th></th><th></th></tr></thead><tbody>${t.form.map(r => {
+      const res = r[4] > r[5] ? "G" : r[4] === r[5] ? "B" : "M";
+      return `<tr><td><span class="rs ${RC[res]}">${res}</span> ${esc(r[3])} <span class="note">(${r[2] === "E" ? "iç saha" : "deplasman"} · ${esc(r[1])})</span></td><td>${r[4]}-${r[5]}</td><td class="note">${fdate(r[0])}</td></tr>`; }).join("")}</tbody></table>`;
+  o += `<h4>Son maçlar (bütün kulvarlar)</h4><div class="two"><div class="scroll">${form(h, H)}</div><div class="scroll">${form(a, A)}</div></div>`;
+  if (d.h2h) {
+    o += `<h4>Aralarındaki maçlar</h4><p>Son ${d.h2h.shown.length} maçta ${H} ${d.h2h.w} galibiyet, ${d.h2h.d} beraberlik, ${d.h2h.l} mağlubiyet${d.h2h.n > d.h2h.shown.length ? ` (kayıtlı toplam ${d.h2h.n} maç)` : ""}.</p>
+      <div class="scroll"><table class="m"><tbody>${d.h2h.shown.map(r => `<tr><td>${esc(r[2])} ${r[3]}-${r[4]} ${esc(r[5])} <span class="note">(${esc(r[1])})</span></td><td class="note">${fdate(r[0])}</td></tr>`).join("")}</tbody></table></div>`;
+  } else o += `<h4>Aralarındaki maçlar</h4><p class="note">Kayıtlı karşılaşma yok.</p>`;
+  const q = d.squad;
+  if (q) {
+    const st = (x, k, f) => x.style && x.style[k] != null ? f(x.style[k]) : "—";
+    const n1 = v => num(v, 1), n2 = v => num(v, 2);
+    o += `<h4>Oyun ve kadro (5 büyük lig / UEFA, kaynak 11footy, veri ${fdate(q.data_until)} tarihine kadar)</h4>
+      <div class="scroll"><table class="m"><thead><tr><th>Lig maçı başına (son ${q.home.style ? q.home.style.n : "—"} / ${q.away.style ? q.away.style.n : "—"} maç)</th><th>${H}</th><th>${A}</th></tr></thead><tbody>
+      <tr><td>xG (gol beklentisi): lehine – aleyhine</td><td>${st(q.home, "xg_for", n2)} – ${st(q.home, "xg_against", n2)}</td><td>${st(q.away, "xg_for", n2)} – ${st(q.away, "xg_against", n2)}</td></tr>
+      <tr><td>Şut: lehine – aleyhine</td><td>${st(q.home, "sh_for", n1)} – ${st(q.home, "sh_against", n1)}</td><td>${st(q.away, "sh_for", n1)} – ${st(q.away, "sh_against", n1)}</td></tr>
+      <tr><td>İsabetli şut: lehine – aleyhine</td><td>${st(q.home, "sot_for", n1)} – ${st(q.home, "sot_against", n1)}</td><td>${st(q.away, "sot_for", n1)} – ${st(q.away, "sot_against", n1)}</td></tr>
+      <tr><td>Topa sahip olma</td><td>${st(q.home, "poss", v => "%" + Math.round(v))}</td><td>${st(q.away, "poss", v => "%" + Math.round(v))}</td></tr>
+      <tr><td>Son diziliş</td><td>${esc(q.home.formation || "—")}</td><td>${esc(q.away.formation || "—")}</td></tr></tbody></table></div>`;
+    const xi = (x, name) => !x.xi || !x.xi.length ? `<p class="note">${name}: kadro verisi yok.</p>` :
+      `<table class="m"><thead><tr><th>${name} · en sık ilk 11</th><th>Başladığı</th></tr></thead><tbody>${x.xi.map(p => `<tr><td><span class="note">${esc(p[1])}</span> ${esc(p[0])}</td><td>${p[2]}/${x.xi_matches}</td></tr>`).join("")}</tbody></table>
+       ${x.scorers && x.scorers.length ? `<p class="note">Sezonun golcüleri: ${x.scorers.map(s => `${esc(s[0])} ${s[1]} gol${s[2] ? `, ${s[2]} asist` : ""}`).join(" · ")}</p>` : ""}`;
+    o += `<div class="two"><div>${xi(q.home, H)}</div><div>${xi(q.away, A)}</div></div>
+      <p class="note">İlk 11, veri tarihindeki son 5 lig maçında en çok başlayan oyunculardır; açıklanmış kadro değildir, sakatlık ve ceza bilgisi içermez.</p>`;
+  }
+  o += `<p class="note">Bu bilgiler kayıtlı sonuçlardan hesaplanır ve maçtan önce bilinenlerle sınırlıdır. Dinlenme süresi ve maç yoğunluğunun tahmine etkisi geçmiş 5452 maçta sınandı; iyileştirmediği için modele eklenmedi. Takım gücü ve form, modelin içinde zaten ölçülüyor.</p>`;
+  return o;
 }
 
 function scorersFor(C, f) {

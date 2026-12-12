@@ -139,3 +139,7 @@ table.m.na td:last-child{color:var(--mute);font-style:italic}
 /* uzun seçenekli listeler dar ekranda taşmasın */
 select{max-width:100%}
 label.note{max-width:100%;display:inline-block}
+
+.rs{display:inline-block;width:20px;text-align:center;border-radius:4px;font-size:12px;font-weight:700;color:#fff}
+.rs.w{background:#2e7d32}.rs.d{background:#8a8f98}.rs.l{background:#c62828}
+table.dos td{white-space:normal}

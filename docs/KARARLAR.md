@@ -292,3 +292,21 @@ Sunucuda düz metin olarak yalnızca giriş sayfası ve hizmet çalışanı kodu
 Özel depoda Actions ayda 2000 dakika ücretsizdir; mevcut takvimle tahmini kullanım ~900–1100 dakika (normal derleme
 ~8 dk, haftalık sınav ~20 dk). Kota aşılırsa ödeme yöntemi tanımlı olmadığından ücret çıkmaz, ay sonuna kadar
 otomatik güncelleme durur.
+
+## 12. v6: maç dosyası (12 Aralık 2026)
+
+Her maç için iki takımın bütün kulvarlardaki (lig + kupalar + kıta kupaları) son 20 maçı, son 10 maç özeti (G/B/M,
+gol ortalaması, 2,5 üst, karşılıklı gol, gol yemediği/atamadığı), iç saha/deplasman formu, seri, aralarındaki son 10
+maç, puan tablosu konumu ve hedef farkları (lider, ilk 4, son 3), dinlenme günü, son 14 günde maç sayısı ve sonraki maç.
+Kaynak: zaten kullanılan güncel sonuç verisi; yalnızca maç tarihinden önceki sonuçlar (`engine/dossier.py`).
+5 büyük lig ve UEFA kupalarında ek olarak 11footy'den (veri tarihiyle): maç başı xG/şut/isabetli şut, son diziliş,
+son 5 lig maçında en sık başlayanlar, sezonun golcüleri. Yaklaşık bir ay geriden gelir; açıklanmış kadro değildir.
+
+**Modele eklenmeyenler (sınandı).** Dinlenme farkı ve 14 günlük maç yoğunluğu, 15 ligin son sınav dönemindeki 5452
+maçta Poisson yoğunluk düzeltmesi olarak denendi: dönemin ilk yarısında öğrenilip ikinci yarısında sınandığında
+log loss 0,99592 → 0,99605, ters yönde 0,98757 → 0,98811 (kötüleşme). Bu yüzden yalnızca bilgi olarak gösterilir.
+Motivasyon (tablo hedefi) sezon ortasında anlamlı sınanamaz; bilgi olarak gösterilir.
+
+**Kaynak kontrolleri.** OpenFootballBase'de bu sezonun ilk 11 kaydı yok (yalnızca 2025/26); hakem yalnızca oynanmış
+maçlarda. 11footy'nin şimdiye kadar tek sürümü var (2026-11-10); sakatlık kayıtları kadrodan çıkarım ("inferred"),
+sarı kart cezaları veri tarihinden sonra büyük olasılıkla çekildiği için gösterilmez. Gelecek maçların hakemi yok.

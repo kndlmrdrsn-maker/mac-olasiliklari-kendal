@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 from . import events as EV
+from . import dossier as DS
 from . import __version__
 from . import backtest as B
 from . import clubs as C
@@ -383,7 +384,7 @@ def _today(tz, args):
     return datetime.now(ZoneInfo(tz)).date() if not args.today else date.fromisoformat(args.today)
 
 
-def build_league(lg, matches, qrep, args, now_utc, timing, pen, evm=None) -> tuple[dict, list]:
+def build_league(lg, matches, qrep, args, now_utc, timing, pen, evm=None, ds=None) -> tuple[dict, list]:
     cfg = LEAGUES[lg]
     today = _today(cfg["tz"], args)
     sig = data_signature(matches, qrep["sources"], today)
@@ -432,6 +433,15 @@ def build_league(lg, matches, qrep, args, now_utc, timing, pen, evm=None) -> tup
             if x:
                 p["markets"]["events"] = x
     n_logged = log_predictions(lg, [dict(p, half=B._half_round(fm.half)) for p in preds], utcnow_iso(), sig) if (gate_ok and fresh_ok) else 0
+    if ds:
+        byid = {m["id"]: m for m in matches}
+        for p in preds:
+            m = byid.get(p["id"])
+            if m:
+                p["dossier"] = ds.build(f"{cfg['country']}:{m['home']}", f"{cfg['country']}:{m['away']}", m["date"], m["id"])
+                ti = EV.team_info(evm, p["home"], p["away"]) if p["dossier"] else None
+                if ti:
+                    p["dossier"]["squad"] = ti
     for p in preds:
         p.pop("half", None), p.pop("rho", None)
     fseen = track_first_seen(lg, matches, now_utc)
@@ -453,7 +463,7 @@ def build_league(lg, matches, qrep, args, now_utc, timing, pen, evm=None) -> tup
            + ". Güncel sonuçlar gelene kadar tahmin gösterilmiyor." if status == "stale" else
            f"Sınav yetersiz: model son sınavda ({tm['model']['n']} maç) yayın koşulunu sağlamadı "
            "(en az 100 maç ve lig frekansından iyi olmak). Veri değiştikçe sınav kendiliğinden yinelenir.")
-    held = [{k: p.get(k) for k in ("id", "status", "date", "time", "round", "kickoff_utc", "time_known", "home", "away")}
+    held = [{k: p.get(k) for k in ("id", "status", "date", "time", "round", "kickoff_utc", "time_known", "home", "away", "dossier")}
             | {"insufficient": why} for p in preds if p["status"] == "upcoming"] if status != "ok" else []
     payload = {
         "league": lg, "kind": "league", "name": cfg["name"], "country": cfg["country"], "tier": cfg["tier"],
@@ -564,6 +574,7 @@ def build_cups(leagues_data, args, now_utc, timing, pen_hint, evs=None) -> tuple
     played = [m for m in allm if m["hg"] is not None and not m.get("awarded") and "_d" in m]
     played.sort(key=lambda m: (m["date"], m["id"]))
     today = _today("Europe/Istanbul", args)
+    ds = DS.Dossier(allm, today)
     ev_path = SITE_DATA_DIR / "eval_cups.json"
     if needs_eval(args, ev_path):
         ev = {"generated_at": now_utc, "periods": {}}
@@ -598,7 +609,8 @@ def build_cups(leagues_data, args, now_utc, timing, pen_hint, evs=None) -> tuple
                "kickoff_utc": kickoff_utc(m, cfg["tz"]), "time_known": bool(m.get("time")),
                "log_guard_utc": kickoff_guard_utc(m, cfg["tz"]),
                "home": names.get(m["home_gid"], m["home_name"]), "away": names.get(m["away_gid"], m["away_name"]),
-               "model_version": model_version, "predicted_at": now_utc}
+               "model_version": model_version, "predicted_at": now_utc,
+               "dossier": ds.build(m["home_gid"], m["away_gid"], m["date"], m["id"])}
         weak = [n for n, side in ((rec["home"], "home"), (rec["away"], "away")) if st[side][1] < C.MIN_RECENT]
         if d is None or weak:
             rec["insufficient"] = ("Veri yetersiz: " + ", ".join(weak) +
@@ -613,6 +625,9 @@ def build_cups(leagues_data, args, now_utc, timing, pen_hint, evs=None) -> tuple
             x = EV.for_fixture((evs or {}).get(m["comp"]), rec["home"], rec["away"])
             if x:
                 mk["events"] = x
+            ti = EV.team_info((evs or {}).get(m["comp"]), rec["home"], rec["away"])
+            if ti and rec.get("dossier"):
+                rec["dossier"]["squad"] = ti
             hp, ap = rt.pool.get(m["home_gid"]), rt.pool.get(m["away_gid"])
             ctx = {"cup": {"Rh": st["home"][0], "Ra": st["away"][0],
                            "lh_name": LEAGUES[hp]["name"] if hp in LEAGUES else None,
@@ -646,7 +661,7 @@ def build_cups(leagues_data, args, now_utc, timing, pen_hint, evs=None) -> tuple
                "events_eval": {k: ev_summary(v) for k, v in (evs or {}).items() if k in EV.UEFA}}
     jdump(SITE_DATA_DIR / "cups.json", payload)
     log(f"[kupalar] {'ok' if gate_ok else 'kapı geçilemedi'}: {len(allp)} maç ({sum('markets' in p for p in allp)} tahminli), {n_logged} yeni kayıt, {len(teams)} takım")
-    return rows, lights, {"played": played}
+    return rows, lights, {"played": played, "ds": ds}
 
 
 def build_intl(args, now_utc, women: bool = False) -> tuple[dict, list]:
@@ -740,11 +755,12 @@ def run(args):
         log(f"[kupalar] HATA: {e}")
         cup_rows = [{"id": k, "kind": "cup", "name": v["name"], "country": v["country"], "status": "outage", "reason": str(e)[:300]} for k, v in CUPS.items()]
     club_played = cupinfo.get("played", [])
+    ds = cupinfo.get("ds") or DS.Dossier(club_gid_matches(leagues_data), _today("Europe/Istanbul", args))
     timing = timing_shares(club_goals + [m for m in club_played if m.get("cup")])
     pen = C.pen_share(club_played) if club_played else None
     for lg, (ms, qrep) in leagues_data.items():
         try:
-            row, lights = build_league(lg, ms, qrep, args, now_utc, timing["shares"] if timing else None, pen, evs.get(lg))
+            row, lights = build_league(lg, ms, qrep, args, now_utc, timing["shares"] if timing else None, pen, evs.get(lg), ds)
         except Exception as e:
             import traceback
             traceback.print_exc()
