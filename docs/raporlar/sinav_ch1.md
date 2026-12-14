@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — İsviçre Super League
 
-Üretim: 2026-12-13T16:27:11Z · Model: `xi=0.001,ridge=20.0,new=1,dc=0,alpha=0.5`
+Üretim: 2026-12-14T06:39:57Z · Model: `xi=0.001,ridge=20.0,new=1,dc=0,alpha=0.5`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 

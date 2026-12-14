@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — Yunanistan Super League
 
-Üretim: 2026-12-09T23:42:12Z · Model: `xi=0.002,ridge=2.0,new=0,dc=0,alpha=0.75`
+Üretim: 2026-12-14T06:38:18Z · Model: `xi=0.002,ridge=2.0,new=0,dc=0,alpha=0.75`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 
@@ -17,22 +17,22 @@ Kalibrasyon (ECE): H 0.0934, D 0.0263, A 0.0659, OU2.5 0.058, BTTS 0.0175
 Tarihi yaklaşık (Wikipedia'dan tamamlanan) maç oranı: 0.0
 Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 236}
 
-## Dönem: test (2025-07-01 → bugün), n=270
+## Dönem: test (2025-07-01 → bugün), n=276
 
 | Model | 1X2 LL | 1X2 Brier | RPS | İsabet | 2,5 Ü/A LL | KG LL | Skor LL | İY 1X2 LL | İY/MS LL |
 |---|---|---|---|---|---|---|---|---|---|
-| Seçilen model | 0.9127 | 0.5367 | 0.1781 | 0.5852 | 0.6892 | 0.6863 | 2.7838 | 1.0236 | 1.8761 |
-| Yalnız Poisson güçleri | 0.9179 | 0.5396 | 0.1797 | 0.5556 | 0.6918 | 0.6939 | 2.8088 | 1.0255 | 1.8808 |
-| Elo (sıralı lojit) | 0.9048 | 0.5331 | 0.1766 | 0.5741 | 0.6966 | 0.695 | 3.057 | — | — |
-| Lig frekansı | 1.0684 | 0.6461 | 0.2307 | 0.4481 | 0.6966 | 0.695 | 3.057 | 1.088 | 2.049 |
+| Seçilen model | 0.911 | 0.5357 | 0.1781 | 0.587 | 0.6889 | 0.6855 | 2.7749 | 1.0236 | 1.8761 |
+| Yalnız Poisson güçleri | 0.918 | 0.5399 | 0.1802 | 0.5543 | 0.6933 | 0.6931 | 2.8015 | 1.0255 | 1.8808 |
+| Elo (sıralı lojit) | 0.9031 | 0.5321 | 0.1765 | 0.5761 | 0.6956 | 0.6947 | 3.0503 | — | — |
+| Lig frekansı | 1.0684 | 0.6463 | 0.2312 | 0.4457 | 0.6956 | 0.6947 | 3.0503 | 1.088 | 2.049 |
 
-Kalibrasyon (ECE): H 0.0523, D 0.0337, A 0.0406, OU2.5 0.0134, BTTS 0.0462
-Tarihi yaklaşık (Wikipedia'dan tamamlanan) maç oranı: 0.641
-Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 270}
+Kalibrasyon (ECE): H 0.0526, D 0.0338, A 0.0387, OU2.5 0.0083, BTTS 0.0461
+Tarihi yaklaşık (Wikipedia'dan tamamlanan) maç oranı: 0.649
+Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 276}
 
 ## Kalibrasyon düzeltmesi
 
-1X2 sıcaklık ölçekleme T=0.9: kalibrasyon dönemi 0.9948 → 0.9936; son sınavda 0.9127 → 0.9196. Uygulanmadı: Kazanç küçük ve sıcaklık ölçekleme ortak skor dağılımından türetilen pazarlar arasındaki tutarlılığı bozar.
+1X2 sıcaklık ölçekleme T=0.9: kalibrasyon dönemi 0.9948 → 0.9936; son sınavda 0.911 → 0.9179. Uygulanmadı: Kazanç küçük ve sıcaklık ölçekleme ortak skor dağılımından türetilen pazarlar arasındaki tutarlılığı bozar.
 
 ## Canlı (tarihsel yeniden oynatma) sınavı
 
