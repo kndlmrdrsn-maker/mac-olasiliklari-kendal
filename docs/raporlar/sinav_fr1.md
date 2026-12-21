@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — Fransa Ligue 1
 
-Üretim: 2026-12-14T06:35:20Z · Model: `xi=0.001,ridge=8.0,new=0,dc=0,alpha=0.25`
+Üretim: 2026-12-21T05:35:02Z · Model: `xi=0.001,ridge=8.0,new=0,dc=0,alpha=0.25`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 
