@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — İspanya La Liga
 
-Üretim: 2026-12-21T05:33:29Z · Model: `xi=0.001,ridge=2.0,new=0,dc=0,alpha=0.0`
+Üretim: 2026-12-28T13:37:29Z · Model: `xi=0.001,ridge=2.0,new=0,dc=0,alpha=0.0`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 
@@ -17,22 +17,22 @@ Kalibrasyon (ECE): H 0.0395, D 0.0153, A 0.0315, OU2.5 0.0347, BTTS 0.0579
 Tarihi yaklaşık (Wikipedia'dan tamamlanan) maç oranı: 0.0
 Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 380}
 
-## Dönem: test (2025-07-01 → bugün), n=551
+## Dönem: test (2025-07-01 → bugün), n=552
 
 | Model | 1X2 LL | 1X2 Brier | RPS | İsabet | 2,5 Ü/A LL | KG LL | Skor LL | İY 1X2 LL | İY/MS LL |
 |---|---|---|---|---|---|---|---|---|---|
-| Seçilen model | 0.9653 | 0.5715 | 0.1959 | 0.5299 | 0.6732 | 0.6845 | 2.8589 | 1.0212 | 1.8796 |
-| Yalnız Poisson güçleri | 0.9653 | 0.5715 | 0.1959 | 0.5299 | 0.6732 | 0.6845 | 2.8589 | 1.0212 | 1.8796 |
-| Elo (sıralı lojit) | 0.9778 | 0.5784 | 0.1995 | 0.5227 | 0.6969 | 0.6891 | 3.0708 | — | — |
-| Lig frekansı | 1.0608 | 0.6404 | 0.227 | 0.4664 | 0.6969 | 0.6891 | 3.0708 | 1.0665 | 1.9733 |
+| Seçilen model | 0.965 | 0.5713 | 0.1958 | 0.5308 | 0.6734 | 0.6844 | 2.8579 | 1.0212 | 1.8796 |
+| Yalnız Poisson güçleri | 0.965 | 0.5713 | 0.1958 | 0.5308 | 0.6734 | 0.6844 | 2.8579 | 1.0212 | 1.8796 |
+| Elo (sıralı lojit) | 0.9778 | 0.5784 | 0.1996 | 0.5236 | 0.697 | 0.689 | 3.07 | — | — |
+| Lig frekansı | 1.0604 | 0.6401 | 0.2269 | 0.4674 | 0.697 | 0.689 | 3.07 | 1.0665 | 1.9733 |
 
-Kalibrasyon (ECE): H 0.0476, D 0.0179, A 0.0402, OU2.5 0.0449, BTTS 0.0684
-Tarihi yaklaşık (Wikipedia'dan tamamlanan) maç oranı: 0.185
-Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 551}
+Kalibrasyon (ECE): H 0.0485, D 0.0174, A 0.0407, OU2.5 0.0447, BTTS 0.0692
+Tarihi yaklaşık (Wikipedia'dan tamamlanan) maç oranı: 0.187
+Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 552}
 
 ## Kalibrasyon düzeltmesi
 
-1X2 sıcaklık ölçekleme T=1.14: kalibrasyon dönemi 0.9727 → 0.971; son sınavda 0.9653 → 0.9624. Uygulanmadı: Kazanç küçük ve sıcaklık ölçekleme ortak skor dağılımından türetilen pazarlar arasındaki tutarlılığı bozar.
+1X2 sıcaklık ölçekleme T=1.14: kalibrasyon dönemi 0.9727 → 0.971; son sınavda 0.965 → 0.962. Uygulanmadı: Kazanç küçük ve sıcaklık ölçekleme ortak skor dağılımından türetilen pazarlar arasındaki tutarlılığı bozar.
 
 ## Canlı (tarihsel yeniden oynatma) sınavı
 

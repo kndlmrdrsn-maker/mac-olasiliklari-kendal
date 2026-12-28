@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — Çekya 1. Lig
 
-Üretim: 2026-12-21T05:38:09Z · Model: `xi=0.001,ridge=2.0,new=0,dc=0,alpha=0.75`
+Üretim: 2026-12-28T13:42:15Z · Model: `xi=0.001,ridge=2.0,new=0,dc=0,alpha=0.75`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 

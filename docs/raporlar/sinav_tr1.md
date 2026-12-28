@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — Türkiye Süper Lig
 
-Üretim: 2026-12-21T05:31:03Z · Model: `xi=0.001,ridge=2.0,new=0,dc=0,alpha=0.75`
+Üretim: 2026-12-28T13:35:00Z · Model: `xi=0.001,ridge=2.0,new=0,dc=0,alpha=0.75`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 
@@ -21,8 +21,8 @@ Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 341}
 
 | Model | 1X2 LL | 1X2 Brier | RPS | İsabet | 2,5 Ü/A LL | KG LL | Skor LL | İY 1X2 LL | İY/MS LL |
 |---|---|---|---|---|---|---|---|---|---|
-| Seçilen model | 0.9865 | 0.5902 | 0.199 | 0.5113 | 0.6769 | 0.6983 | 2.9146 | 1.0331 | 1.8495 |
-| Yalnız Poisson güçleri | 0.986 | 0.5903 | 0.199 | 0.5045 | 0.6783 | 0.7016 | 2.9106 | 1.0297 | 1.8562 |
+| Seçilen model | 0.9865 | 0.5902 | 0.1991 | 0.5113 | 0.6769 | 0.6983 | 2.9146 | 1.0331 | 1.8495 |
+| Yalnız Poisson güçleri | 0.9861 | 0.5903 | 0.199 | 0.5045 | 0.6783 | 0.7017 | 2.9106 | 1.0297 | 1.8562 |
 | Elo (sıralı lojit) | 0.9874 | 0.5905 | 0.1989 | 0.5158 | 0.6892 | 0.693 | 3.0992 | — | — |
 | Lig frekansı | 1.077 | 0.652 | 0.23 | 0.4347 | 0.6892 | 0.693 | 3.0992 | 1.1115 | 1.9692 |
 
@@ -32,7 +32,7 @@ Sızıntı kontrolü: {'max_train_date_lt_block_start': True, 'n': 444}
 
 ## Kalibrasyon düzeltmesi
 
-1X2 sıcaklık ölçekleme T=1.18: kalibrasyon dönemi 0.9478 → 0.9451; son sınavda 0.9865 → 0.9868. Uygulanmadı: Kazanç küçük ve sıcaklık ölçekleme ortak skor dağılımından türetilen pazarlar arasındaki tutarlılığı bozar.
+1X2 sıcaklık ölçekleme T=1.18: kalibrasyon dönemi 0.9478 → 0.9451; son sınavda 0.9865 → 0.9869. Uygulanmadı: Kazanç küçük ve sıcaklık ölçekleme ortak skor dağılımından türetilen pazarlar arasındaki tutarlılığı bozar.
 
 ## Canlı (tarihsel yeniden oynatma) sınavı
 

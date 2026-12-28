@@ -1,6 +1,6 @@
 # Kronolojik sınav raporu — İskoçya Premiership
 
-Üretim: 2026-12-21T05:37:50Z · Model: `xi=0.001,ridge=8.0,new=0,dc=0,alpha=0.5`
+Üretim: 2026-12-28T13:41:56Z · Model: `xi=0.001,ridge=8.0,new=0,dc=0,alpha=0.5`
 
 Değerler log loss (düşük = iyi). Her tahmin yalnızca tahmin anından önceki verilerle yapılmıştır (haftalık yeniden eğitim).
 
